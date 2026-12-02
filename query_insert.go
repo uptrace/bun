@@ -58,6 +58,12 @@ func (q *InsertQuery) Err(err error) *InsertQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *InsertQuery) IgnoreNoRows() *InsertQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the InsertQuery as an argument.
 func (q *InsertQuery) Apply(fns ...func(*InsertQuery) *InsertQuery) *InsertQuery {
 	for _, fn := range fns {

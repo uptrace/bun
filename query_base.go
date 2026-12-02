@@ -20,6 +20,7 @@ const (
 	forceDeleteFlag internal.Flag = 1 << iota
 	deletedFlag
 	allWithDeletedFlag
+	ignoreNoRowsFlag
 )
 
 // WithQuery defines a common table expression used by another query.
@@ -190,6 +191,10 @@ func (q *baseQuery) setErr(err error) {
 	if q.err == nil {
 		q.err = err
 	}
+}
+
+func (q *baseQuery) ignoreNoRows() {
+	q.flags = q.flags.Set(ignoreNoRowsFlag)
 }
 
 func (q *baseQuery) getModel(dest []any) (Model, error) {
@@ -630,6 +635,9 @@ func (q *baseQuery) _scan(
 	}
 
 	if numRow == 0 && hasDest && isSingleRowModel(model) {
+		if q.flags.Has(ignoreNoRowsFlag) {
+			return driver.RowsAffected(numRow), nil
+		}
 		if nm, ok := model.(nilModel); ok && nm.isNil() {
 			return driver.RowsAffected(numRow), nil
 		}

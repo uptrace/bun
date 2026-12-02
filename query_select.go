@@ -67,6 +67,12 @@ func (q *SelectQuery) Err(err error) *SelectQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *SelectQuery) IgnoreNoRows() *SelectQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the SelectQuery as an argument.
 func (q *SelectQuery) Apply(fns ...func(*SelectQuery) *SelectQuery) *SelectQuery {
 	for _, fn := range fns {

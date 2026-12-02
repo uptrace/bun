@@ -57,6 +57,12 @@ func (q *UpdateQuery) Err(err error) *UpdateQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *UpdateQuery) IgnoreNoRows() *UpdateQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the UpdateQuery as an argument.
 func (q *UpdateQuery) Apply(fns ...func(*UpdateQuery) *UpdateQuery) *UpdateQuery {
 	for _, fn := range fns {

@@ -52,6 +52,12 @@ func (q *MergeQuery) Err(err error) *MergeQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *MergeQuery) IgnoreNoRows() *MergeQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the MergeQuery as an argument.
 func (q *MergeQuery) Apply(fns ...func(*MergeQuery) *MergeQuery) *MergeQuery {
 	for _, fn := range fns {
