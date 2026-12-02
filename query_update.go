@@ -57,6 +57,12 @@ func (q *UpdateQuery) Err(err error) *UpdateQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *UpdateQuery) IgnoreNoRows() *UpdateQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the UpdateQuery as an argument.
 func (q *UpdateQuery) Apply(fns ...func(*UpdateQuery) *UpdateQuery) *UpdateQuery {
 	for _, fn := range fns {
@@ -394,7 +400,7 @@ func (q *UpdateQuery) mustAppendSet(gen schema.QueryGen, b []byte) (_ []byte, er
 
 	switch model := q.model.(type) {
 	case *structTableModel:
-		if !model.strct.IsValid() { // Model((*Foo)(nil))
+		if !model.strct.IsValid() || model.isNil() { // Model((*Foo)(nil)) or nil **Foo
 			break
 		}
 		if len(q.set) > 0 && q.columns == nil {

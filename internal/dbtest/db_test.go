@@ -262,6 +262,8 @@ func TestDB(t *testing.T) {
 		{testSelectMap},
 		{testSelectMapSlice},
 		{testSelectStruct},
+		{testSelectStructNilPtr},
+		{testSelectIgnoreNoRows},
 		{testSelectNestedStructValue},
 		{testSelectNestedStructPtr},
 		{testSelectStructSlice},
@@ -443,6 +445,123 @@ func testSelectStruct(t *testing.T, db *bun.DB) {
 	err = db.NewSelect().ColumnExpr("1 as unknown_column").Scan(ctx, model)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Model does not have column")
+}
+
+func testSelectStructNilPtr(t *testing.T, db *bun.DB) {
+	type Model struct {
+		Num int
+		Str string
+	}
+
+	// Scan a row into a nil **Model: the inner pointer should be allocated and populated.
+	var model *Model
+	err := db.NewSelect().
+		ColumnExpr("10 AS num, 'hello' AS str").
+		Scan(ctx, &model)
+	require.NoError(t, err)
+	require.NotNil(t, model)
+	require.Equal(t, 10, model.Num)
+	require.Equal(t, "hello", model.Str)
+
+	// No rows + nil **Model: should NOT return ErrNoRows; inner pointer stays nil.
+	var empty *Model
+	err = db.NewSelect().
+		TableExpr("(SELECT 42 AS num) AS t").
+		Where("1 = 2").
+		Scan(ctx, &empty)
+	require.NoError(t, err)
+	require.Nil(t, empty)
+
+	// Regression: a non-nil *Model (existing behaviour) must still return ErrNoRows.
+	nonNil := new(Model)
+	err = db.NewSelect().
+		TableExpr("(SELECT 42 AS num) AS t").
+		Where("1 = 2").
+		Scan(ctx, nonNil)
+	require.Equal(t, sql.ErrNoRows, err)
+
+	// Scan a row into a non-nil **Model: the existing inner pointer is reused.
+	existing := &Model{}
+	preserved := existing
+	err = db.NewSelect().
+		ColumnExpr("7 AS num, 'world' AS str").
+		Scan(ctx, &existing)
+	require.NoError(t, err)
+	require.Same(t, preserved, existing)
+	require.Equal(t, 7, existing.Num)
+	require.Equal(t, "world", existing.Str)
+}
+
+func testSelectIgnoreNoRows(t *testing.T, db *bun.DB) {
+	type Model struct {
+		Num int
+		Str string
+	}
+
+	// No rows + struct dest via Scan(ctx, &model) with IgnoreNoRows.
+	var model Model
+	err := db.NewSelect().
+		TableExpr("(SELECT 42 AS num, 'hello' AS str) AS t").
+		Where("1 = 2").
+		IgnoreNoRows().
+		Scan(ctx, &model)
+	require.NoError(t, err)
+	require.Equal(t, Model{}, model)
+
+	// No rows + struct model via Model(&model)...IgnoreNoRows().Scan(ctx).
+	var model2 Model
+	err = db.NewSelect().
+		Model(&model2).
+		ModelTableExpr("(SELECT 42 AS num, 'hello' AS str) AS model").
+		Where("1 = 2").
+		IgnoreNoRows().
+		Scan(ctx)
+	require.NoError(t, err)
+	require.Equal(t, Model{}, model2)
+
+	// No rows + non-nil map with IgnoreNoRows: map stays non-nil and empty.
+	users := map[string]any{}
+	err = db.NewSelect().
+		TableExpr("(SELECT 42 AS num, 'hello' AS str) AS t").
+		Where("1 = 2").
+		IgnoreNoRows().
+		Scan(ctx, &users)
+	require.NoError(t, err)
+	require.NotNil(t, users)
+	require.Empty(t, users)
+
+	// No rows + scalar dest with IgnoreNoRows.
+	var phone string
+	err = db.NewSelect().
+		TableExpr("(SELECT '13800138000' AS phone) AS t").
+		Column("phone").
+		Where("1 = 2").
+		IgnoreNoRows().
+		Scan(ctx, &phone)
+	require.NoError(t, err)
+	require.Empty(t, phone)
+
+	// No rows + RawQuery with IgnoreNoRows.
+	err = db.NewRaw("SELECT phone FROM (SELECT '13800138000' AS phone) AS t WHERE 1 = 2").
+		IgnoreNoRows().
+		Scan(ctx, &phone)
+	require.NoError(t, err)
+	require.Empty(t, phone)
+
+	// Row exists + IgnoreNoRows: scans normally.
+	err = db.NewSelect().
+		ColumnExpr("10 AS num, 'hello' AS str").
+		IgnoreNoRows().
+		Scan(ctx, &model)
+	require.NoError(t, err)
+	require.Equal(t, Model{Num: 10, Str: "hello"}, model)
+
+	// Regression: without IgnoreNoRows, non-nil dest still returns ErrNoRows.
+	err = db.NewSelect().
+		TableExpr("(SELECT 42 AS num) AS t").
+		Where("1 = 2").
+		Scan(ctx, &model)
+	require.Equal(t, sql.ErrNoRows, err)
 }
 
 func testSelectNestedStructValue(t *testing.T, db *bun.DB) {

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"reflect"
 	"time"
 
@@ -14,8 +16,12 @@ import (
 var errNilModel = errors.New("bun: Model(nil)")
 
 var (
-	timeType  = reflect.TypeFor[time.Time]()
-	bytesType = reflect.TypeFor[[]byte]()
+	timeType        = reflect.TypeFor[time.Time]()
+	bytesType       = reflect.TypeFor[[]byte]()
+	scannerType     = reflect.TypeFor[sql.Scanner]()
+	ipNetType       = reflect.TypeFor[net.IPNet]()
+	netipAddrType   = reflect.TypeFor[netip.Addr]()
+	netipPrefixType = reflect.TypeFor[netip.Prefix]()
 )
 
 // Model is implemented by all Bun models.
@@ -56,19 +62,32 @@ func newModel(db *DB, dest []any) (Model, error) {
 	}
 
 	values := make([]reflect.Value, len(dest))
+	allSlices := true
 
 	for i, el := range dest {
 		v := reflect.ValueOf(el)
 		if v.Kind() != reflect.Pointer {
-			return nil, fmt.Errorf("bun: Scan(non-pointer %T)", dest)
+			if _, ok := el.(sql.Scanner); ok {
+				allSlices = false
+				continue
+			}
+			return nil, fmt.Errorf("bun: Scan(non-pointer %T)", el)
+		}
+		if v.IsNil() {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", el)
 		}
 
 		v = v.Elem()
 		if v.Kind() != reflect.Slice {
-			return newScanModel(db, dest), nil
+			allSlices = false
+			continue
 		}
 
 		values[i] = v
+	}
+
+	if !allSlices {
+		return newScanModel(db, dest), nil
 	}
 
 	return newSliceModel(db, dest, values), nil
@@ -76,6 +95,20 @@ func newModel(db *DB, dest []any) (Model, error) {
 
 func newSingleModel(db *DB, dest any) (Model, error) {
 	return _newModel(db, dest, false)
+}
+
+// isSingleValueStruct
+func isSingleValueStruct(typ reflect.Type) bool {
+	if typ.Kind() != reflect.Struct {
+		return false
+	}
+	if typ == timeType ||
+		typ == ipNetType ||
+		typ == netipAddrType ||
+		typ == netipPrefixType {
+		return true
+	}
+	return reflect.PointerTo(typ).Implements(scannerType)
 }
 
 func _newModel(db *DB, dest any, scan bool) (Model, error) {
@@ -87,6 +120,9 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 	case sql.Scanner:
 		if !scan {
 			return nil, fmt.Errorf("bun: Model(unsupported %T)", dest)
+		}
+		if v := reflect.ValueOf(dest); v.Kind() == reflect.Pointer && v.IsNil() {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", dest)
 		}
 		return newScanModel(db, []any{dest}), nil
 	}
@@ -101,8 +137,11 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 
 	if v.IsNil() {
 		typ := v.Type().Elem()
-		if typ.Kind() == reflect.Struct {
+		if !scan && typ.Kind() == reflect.Struct {
 			return newStructTableModel(db, dest, db.Table(typ)), nil
+		}
+		if scan {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", dest)
 		}
 		return nil, fmt.Errorf("bun: Model(nil %s %T)", typ.Kind(), dest)
 	}
@@ -124,10 +163,18 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 		return newMapModel(db, mapPtr), nil
 	case reflect.Struct:
 		return newStructTableModelValue(db, dest, v), nil
+	case reflect.Pointer:
+		elemType := v.Type().Elem()
+		if elemType.Kind() == reflect.Struct && !isSingleValueStruct(elemType) {
+			if !v.IsNil() {
+				v = v.Elem()
+			}
+			return newStructTableModelValue(db, dest, v), nil
+		}
 	case reflect.Slice:
 		switch elemType := sliceElemType(v); elemType.Kind() {
 		case reflect.Struct:
-			if elemType != timeType {
+			if !isSingleValueStruct(elemType) {
 				return newSliceTableModel(db, dest, v, elemType), nil
 			}
 		case reflect.Map:
@@ -207,4 +254,10 @@ func isSingleRowModel(m Model) bool {
 	default:
 		return false
 	}
+}
+
+// nilModel is implemented by models whose destination may be a nil pointer
+// that should not be treated as "no rows" when an empty result is scanned.
+type nilModel interface {
+	isNil() bool
 }

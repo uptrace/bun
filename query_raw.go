@@ -37,6 +37,12 @@ func (q *RawQuery) Err(err error) *RawQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *RawQuery) IgnoreNoRows() *RawQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 func (q *RawQuery) Exec(ctx context.Context, dest ...any) (sql.Result, error) {
 	return q.scanOrExec(ctx, dest, len(dest) > 0)
 }

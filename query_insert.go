@@ -58,6 +58,12 @@ func (q *InsertQuery) Err(err error) *InsertQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *InsertQuery) IgnoreNoRows() *InsertQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the InsertQuery as an argument.
 func (q *InsertQuery) Apply(fns ...func(*InsertQuery) *InsertQuery) *InsertQuery {
 	for _, fn := range fns {
@@ -327,6 +333,9 @@ func (q *InsertQuery) appendColumnsValues(
 
 	switch model := q.tableModel.(type) {
 	case *structTableModel:
+		if model.isNil() {
+			return nil, errNilModel
+		}
 		b, err = q.appendStructValues(gen, b, fields, model.strct)
 		if err != nil {
 			return nil, err
@@ -428,6 +437,9 @@ func (q *InsertQuery) getFields() ([]*schema.Field, error) {
 
 	switch model := q.tableModel.(type) {
 	case *structTableModel:
+		if model.isNil() {
+			return nil, errNilModel
+		}
 		strct = model.strct
 	case *sliceTableModel:
 		if model.sliceLen == 0 {

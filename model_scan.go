@@ -28,6 +28,23 @@ func (m *scanModel) Value() any {
 	return m.dest
 }
 
+func (m *scanModel) isNil() bool {
+	if len(m.dest) == 0 {
+		return false
+	}
+	for _, item := range m.dest {
+		v := reflect.ValueOf(item)
+		if v.Kind() != reflect.Pointer || v.IsNil() {
+			return false
+		}
+		itemVal := v.Elem()
+		if itemVal.Kind() != reflect.Pointer || !itemVal.IsNil() {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *scanModel) ScanRows(ctx context.Context, rows *sql.Rows) (int, error) {
 	if !rows.Next() {
 		return 0, rows.Err()

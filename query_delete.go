@@ -49,6 +49,12 @@ func (q *DeleteQuery) Err(err error) *DeleteQuery {
 	return q
 }
 
+// IgnoreNoRows suppresses sql.ErrNoRows when scanning into a single-row model returns no rows.
+func (q *DeleteQuery) IgnoreNoRows() *DeleteQuery {
+	q.ignoreNoRows()
+	return q
+}
+
 // Apply calls each function in fns, passing the DeleteQuery as an argument.
 func (q *DeleteQuery) Apply(fns ...func(*DeleteQuery) *DeleteQuery) *DeleteQuery {
 	for _, fn := range fns {
