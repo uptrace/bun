@@ -330,11 +330,12 @@ func hasJoinOnClause(expr string) bool {
 }
 
 // isOnKeyword reports whether s has an "ON" keyword at offset i, i.e. the
-// bytes are ON (case-insensitive) bounded by whitespace or the edges of s.
+// bytes are ON (case-insensitive) bounded by whitespace, parentheses (")"
+// before or "(" after), or the edges of s.
 func isOnKeyword(s string, i int) bool {
 	return i+1 < len(s) && strings.EqualFold(s[i:i+2], "ON") &&
-		(i == 0 || unicode.IsSpace(rune(s[i-1]))) &&
-		(i+2 == len(s) || unicode.IsSpace(rune(s[i+2])))
+		(i == 0 || unicode.IsSpace(rune(s[i-1])) || s[i-1] == ')') &&
+		(i+2 == len(s) || unicode.IsSpace(rune(s[i+2])) || s[i+2] == '(')
 }
 
 // skipQuotedString returns the index of the quote closing the quoted string

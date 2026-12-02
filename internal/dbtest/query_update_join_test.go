@@ -138,7 +138,7 @@ func TestUpdateJoinOnOr(t *testing.T) {
 func TestUpdateJoinMultiTableDialect(t *testing.T) {
 	sqldb, err := sql.Open("mysql", "")
 	require.NoError(t, err)
-	defer sqldb.Close()
+	defer func() { _ = sqldb.Close() }()
 	db := bun.NewDB(sqldb, mysqldialect.New())
 
 	q := db.NewUpdate().Model(&updateJoinSku{}).TableAlias("t2").
@@ -175,7 +175,7 @@ func TestUpdateJoinOnOrModelSoftDelete(t *testing.T) {
 func TestUpdateJoinKindParsing(t *testing.T) {
 	sqldb, err := sql.Open("mysql", "")
 	require.NoError(t, err)
-	defer sqldb.Close()
+	defer func() { _ = sqldb.Close() }()
 	db := bun.NewDB(sqldb, mysqldialect.New())
 
 	q := db.NewUpdate().Model(&updateJoinSku{}).TableAlias("t2").
@@ -253,7 +253,7 @@ func TestUpdateJoinModelDefaultAlias(t *testing.T) {
 func TestUpdateJoinEmbeddedOnRejected(t *testing.T) {
 	sqldb, err := sql.Open("mysql", "")
 	require.NoError(t, err)
-	defer sqldb.Close()
+	defer func() { _ = sqldb.Close() }()
 
 	for _, db := range []*bun.DB{
 		bun.NewDB(nil, pgdialect.New()),
@@ -267,6 +267,8 @@ func TestUpdateJoinEmbeddedOnRejected(t *testing.T) {
 			"ON t2.goods_id = t1.id",
 			"t1 ON",
 			"JOIN (?) AS t1 ON t1.id = ?0",
+			"JOIN t1 ON(t1.id = t2.goods_id)",
+			"JOIN (SELECT 1 AS id)ON(t1.id = t2.goods_id)",
 		} {
 			q := db.NewUpdate().Model((*updateJoinSku)(nil)).TableAlias("t2").
 				Join(join, goodsSub(db), 1).
