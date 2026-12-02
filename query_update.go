@@ -394,7 +394,7 @@ func (q *UpdateQuery) mustAppendSet(gen schema.QueryGen, b []byte) (_ []byte, er
 
 	switch model := q.model.(type) {
 	case *structTableModel:
-		if !model.strct.IsValid() { // Model((*Foo)(nil))
+		if !model.strct.IsValid() || model.isNil() { // Model((*Foo)(nil)) or nil **Foo
 			break
 		}
 		if len(q.set) > 0 && q.columns == nil {

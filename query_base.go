@@ -957,7 +957,7 @@ func (q *whereBaseQuery) appendWhereStructFields(
 	fields []*schema.Field,
 	withAlias bool,
 ) (_ []byte, err error) {
-	if !model.strct.IsValid() {
+	if !model.strct.IsValid() || model.isNil() {
 		return nil, errNilModel
 	}
 

@@ -62,19 +62,32 @@ func newModel(db *DB, dest []any) (Model, error) {
 	}
 
 	values := make([]reflect.Value, len(dest))
+	allSlices := true
 
 	for i, el := range dest {
 		v := reflect.ValueOf(el)
 		if v.Kind() != reflect.Pointer {
-			return nil, fmt.Errorf("bun: Scan(non-pointer %T)", dest)
+			if _, ok := el.(sql.Scanner); ok {
+				allSlices = false
+				continue
+			}
+			return nil, fmt.Errorf("bun: Scan(non-pointer %T)", el)
+		}
+		if v.IsNil() {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", el)
 		}
 
 		v = v.Elem()
 		if v.Kind() != reflect.Slice {
-			return newScanModel(db, dest), nil
+			allSlices = false
+			continue
 		}
 
 		values[i] = v
+	}
+
+	if !allSlices {
+		return newScanModel(db, dest), nil
 	}
 
 	return newSliceModel(db, dest, values), nil
@@ -108,6 +121,9 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 		if !scan {
 			return nil, fmt.Errorf("bun: Model(unsupported %T)", dest)
 		}
+		if v := reflect.ValueOf(dest); v.Kind() == reflect.Pointer && v.IsNil() {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", dest)
+		}
 		return newScanModel(db, []any{dest}), nil
 	}
 
@@ -121,8 +137,11 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 
 	if v.IsNil() {
 		typ := v.Type().Elem()
-		if typ.Kind() == reflect.Struct {
+		if !scan && typ.Kind() == reflect.Struct {
 			return newStructTableModel(db, dest, db.Table(typ)), nil
+		}
+		if scan {
+			return nil, fmt.Errorf("bun: Scan(nil %T)", dest)
 		}
 		return nil, fmt.Errorf("bun: Model(nil %s %T)", typ.Kind(), dest)
 	}
@@ -147,6 +166,9 @@ func _newModel(db *DB, dest any, scan bool) (Model, error) {
 	case reflect.Pointer:
 		elemType := v.Type().Elem()
 		if elemType.Kind() == reflect.Struct && !isSingleValueStruct(elemType) {
+			if !v.IsNil() {
+				v = v.Elem()
+			}
 			return newStructTableModelValue(db, dest, v), nil
 		}
 	case reflect.Slice:

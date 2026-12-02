@@ -104,7 +104,7 @@ func (m *structTableModel) mountJoins() {
 var _ schema.BeforeAppendModelHook = (*structTableModel)(nil)
 
 func (m *structTableModel) BeforeAppendModel(ctx context.Context, query Query) error {
-	if !m.table.HasBeforeAppendModelHook() || !m.strct.IsValid() {
+	if !m.table.HasBeforeAppendModelHook() || !m.strct.IsValid() || m.isNil() {
 		return nil
 	}
 	return m.strct.Addr().Interface().(schema.BeforeAppendModelHook).BeforeAppendModel(ctx, query)
@@ -114,6 +114,11 @@ var _ schema.BeforeScanRowHook = (*structTableModel)(nil)
 
 func (m *structTableModel) BeforeScanRow(ctx context.Context) error {
 	if m.table.HasBeforeScanRowHook() {
+		if m.isNil() {
+			if err := m.initStruct(); err != nil {
+				return err
+			}
+		}
 		return m.strct.Addr().Interface().(schema.BeforeScanRowHook).BeforeScanRow(ctx)
 	}
 	return nil
@@ -222,7 +227,7 @@ func (m *structTableModel) mount(host reflect.Value) {
 }
 
 func (m *structTableModel) updateSoftDeleteField(tm time.Time) error {
-	if !m.strct.IsValid() {
+	if !m.strct.IsValid() || m.isNil() {
 		return nil
 	}
 	fv := m.table.SoftDeleteField.Value(m.strct)
@@ -334,6 +339,9 @@ func (m *structTableModel) isNil() bool {
 func (m *structTableModel) AppendNamedArg(
 	gen schema.QueryGen, b []byte, name string,
 ) ([]byte, bool) {
+	if !m.strct.IsValid() || m.isNil() {
+		return b, false
+	}
 	return m.table.AppendNamedArg(gen, b, name, m.strct)
 }
 

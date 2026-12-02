@@ -147,6 +147,9 @@ func (q *ValuesQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err 
 
 	switch model := q.model.(type) {
 	case *structTableModel:
+		if model.isNil() {
+			return nil, errNilModel
+		}
 		fields, err := q.getFields()
 		if err != nil {
 			return nil, err

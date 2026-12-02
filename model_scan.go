@@ -33,8 +33,12 @@ func (m *scanModel) isNil() bool {
 		return false
 	}
 	for _, item := range m.dest {
-		itemVal := reflect.ValueOf(item).Elem()
-		if isNil := itemVal.Type().Kind() == reflect.Pointer && itemVal.IsNil(); !isNil {
+		v := reflect.ValueOf(item)
+		if v.Kind() != reflect.Pointer || v.IsNil() {
+			return false
+		}
+		itemVal := v.Elem()
+		if itemVal.Kind() != reflect.Pointer || !itemVal.IsNil() {
 			return false
 		}
 	}
