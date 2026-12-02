@@ -597,7 +597,7 @@ func TestQuery(t *testing.T) {
 					Time bun.NullTime
 				}
 				models := make([]Model, 2)
-				models[1].Time = bun.NullTime{Time: time.Unix(0, 0)}
+				models[1].Time = bun.NullTime{Time: time.Unix(0, 0).UTC()}
 				return db.NewValues(&models)
 			},
 		},
@@ -852,7 +852,7 @@ func TestQuery(t *testing.T) {
 					ID   int64 `bun:",pk,autoincrement"`
 					Time time.Time
 				}
-				return db.NewInsert().Model(&Model{ID: 123, Time: time.Unix(0, 0)})
+				return db.NewInsert().Model(&Model{ID: 123, Time: time.Unix(0, 0).UTC()})
 			},
 		},
 		{
@@ -1040,7 +1040,7 @@ func TestQuery(t *testing.T) {
 				type Model struct {
 					Time *time.Time
 				}
-				tm := time.Unix(0, 0)
+				tm := time.Unix(0, 0).UTC()
 				return db.NewInsert().Model(&Model{Time: &tm})
 			},
 		},
