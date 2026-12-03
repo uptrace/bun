@@ -96,7 +96,8 @@ jobs:
 
   db2:
     name: db2
-    runs-on: ubuntu-latest
+    # IBM's Db2 CLI driver links against libxml2.so.2, which Ubuntu 26.04 no longer ships.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code

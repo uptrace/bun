@@ -41,6 +41,12 @@ runs:
           echo "Db2 CLI driver is incomplete at $clidriver" >&2
           exit 1
         fi
+        missing=$(LD_LIBRARY_PATH="$clidriver/lib" ldd "$clidriver/lib/libdb2.so" | grep 'not found' || true)
+        if [ -n "$missing" ]; then
+          echo "Db2 CLI driver is missing shared libraries on this runner:" >&2
+          echo "$missing" >&2
+          exit 1
+        fi
         echo "IBM_DB_HOME=$clidriver" >> "$GITHUB_ENV"
         echo "CGO_CFLAGS=-I$clidriver/include" >> "$GITHUB_ENV"
         echo "CGO_LDFLAGS=-L$clidriver/lib" >> "$GITHUB_ENV"
