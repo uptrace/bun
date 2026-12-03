@@ -647,6 +647,8 @@ func (q *SelectQuery) appendQuery(
 		if err != nil {
 			return nil, err
 		}
+	} else if gen.Dialect().Name() == dialect.DB2 {
+		b = append(b, " FROM SYSIBM.SYSDUMMY1"...)
 	}
 
 	b, err = q.appendIndexHints(gen, b)
@@ -1426,7 +1428,11 @@ func (q selectExistsQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte,
 		return nil, q.err
 	}
 
-	b = append(b, "SELECT EXISTS ("...)
+	if gen.Dialect().Name() == dialect.DB2 {
+		b = append(b, "SELECT CASE WHEN EXISTS ("...)
+	} else {
+		b = append(b, "SELECT EXISTS ("...)
+	}
 
 	b, err = q.appendQuery(gen, b, false)
 	if err != nil {
@@ -1434,6 +1440,9 @@ func (q selectExistsQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte,
 	}
 
 	b = append(b, ")"...)
+	if gen.Dialect().Name() == dialect.DB2 {
+		b = append(b, " THEN 1 ELSE 0 END FROM SYSIBM.SYSDUMMY1"...)
+	}
 
 	return b, nil
 }

@@ -18,6 +18,8 @@ replace github.com/uptrace/bun/dialect/sqlitedialect => ../../dialect/sqlitedial
 
 replace github.com/uptrace/bun/dialect/mssqldialect => ../../dialect/mssqldialect
 
+replace github.com/uptrace/bun/dialect/db2dialect => ../../dialect/db2dialect
+
 replace github.com/uptrace/bun/extra/bundebug => ../../extra/bundebug
 
 require (
@@ -26,10 +28,12 @@ require (
 	github.com/denisenkom/go-mssqldb v0.12.2
 	github.com/go-sql-driver/mysql v1.6.0
 	github.com/google/uuid v1.6.0
+	github.com/ibmdb/go_ibm_db v0.5.5
 	github.com/jackc/pgx/v4 v4.11.0
 	github.com/stretchr/testify v1.11.1
 	github.com/uptrace/bun v1.3.0
 	github.com/uptrace/bun/dbfixture v1.3.0
+	github.com/uptrace/bun/dialect/db2dialect v1.3.0
 	github.com/uptrace/bun/dialect/mssqldialect v1.3.0
 	github.com/uptrace/bun/dialect/mysqldialect v1.3.0
 	github.com/uptrace/bun/dialect/pgdialect v1.3.0

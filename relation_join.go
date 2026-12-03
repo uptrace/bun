@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 	"github.com/uptrace/bun/internal"
 	"github.com/uptrace/bun/schema"
@@ -74,6 +75,9 @@ func (j *relationJoin) manyQueryCompositeIn(where []byte, q *SelectQuery) *Selec
 		where = append(where, ')')
 	}
 	where = append(where, " IN ("...)
+	if len(j.Relation.JoinPKs) > 1 && q.db.Dialect().Name() == dialect.DB2 {
+		where = append(where, "VALUES "...)
+	}
 	where = appendChildValues(
 		q.db.QueryGen(),
 		where,
@@ -207,6 +211,9 @@ func (j *relationJoin) m2mQuery(q *SelectQuery) *SelectQuery {
 		join = append(join, col.SQLName...)
 	}
 	join = append(join, ") IN ("...)
+	if len(j.Relation.M2MBasePKs) > 1 && q.db.Dialect().Name() == dialect.DB2 {
+		join = append(join, "VALUES "...)
+	}
 	join = appendChildValues(gen, join, j.BaseModel.rootValue(), index, j.Relation.BasePKs)
 	join = append(join, ")"...)
 

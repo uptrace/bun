@@ -3,10 +3,12 @@ package bun
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 	"github.com/uptrace/bun/internal"
 	"github.com/uptrace/bun/schema"
@@ -85,7 +87,6 @@ func (q *InsertQuery) WithQuery(query *WithQuery) *InsertQuery {
 	q.addWith(query)
 	return q
 }
-
 
 //------------------------------------------------------------------------------
 
@@ -204,6 +205,17 @@ func (q *InsertQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err 
 		return nil, q.err
 	}
 
+	isDB2 := gen.Dialect().Name() == dialect.DB2
+	if isDB2 {
+		// Db2 has no ON CONFLICT / ON DUPLICATE KEY / REPLACE; use MERGE instead.
+		if !q.on.IsZero() {
+			return nil, feature.NewNotSupportError(feature.InsertOnConflict)
+		}
+		if q.replace {
+			return nil, errors.New("bun: REPLACE is not supported by db2, use MERGE")
+		}
+	}
+
 	b = appendComment(b, q.comment)
 
 	gen = formatterWithModel(gen, q)
@@ -213,6 +225,7 @@ func (q *InsertQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err 
 		return nil, err
 	}
 
+	insertStart := len(b)
 	if q.replace {
 		b = append(b, "REPLACE "...)
 	} else {
@@ -243,6 +256,19 @@ func (q *InsertQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err 
 	}
 
 	if q.hasFeature(feature.InsertReturning) && q.hasReturning() {
+		if isDB2 {
+			insert := b[insertStart:]
+			b = append(make([]byte, 0, len(b)+64), b[:insertStart]...)
+			b = append(b, "SELECT "...)
+			b, err = q.appendReturning(gen, b)
+			if err != nil {
+				return nil, err
+			}
+			b = append(b, " FROM FINAL TABLE ("...)
+			b = append(b, insert...)
+			// Results are scanned positionally into the model, so the row order must match the VALUES order.
+			return append(b, ") ORDER BY INPUT SEQUENCE"...), nil
+		}
 		b = append(b, " RETURNING "...)
 		b, err = q.appendReturning(gen, b)
 		if err != nil {
@@ -420,7 +446,8 @@ func (q *InsertQuery) appendSliceValues(
 func (q *InsertQuery) getFields() ([]*schema.Field, error) {
 	hasIdentity := q.db.HasFeature(feature.Identity)
 
-	if len(q.columns) > 0 || q.db.HasFeature(feature.DefaultPlaceholder) && !hasIdentity {
+	if len(q.columns) > 0 || q.db.HasFeature(feature.DefaultPlaceholder) &&
+		(!hasIdentity || q.db.Dialect().Name() == dialect.DB2) {
 		return q.baseQuery.getFields()
 	}
 
@@ -580,13 +607,13 @@ func (q *InsertQuery) appendSetValues(b []byte, fields []*schema.Field) []byte {
 
 //------------------------------------------------------------------------------
 
-// Scan executes the INSERT and scans RETURNING/OUTPUT results into dest.
+// Scan executes the INSERT and scans RETURNING/OUTPUT/FINAL TABLE results into dest.
 func (q *InsertQuery) Scan(ctx context.Context, dest ...any) error {
 	_, err := q.scanOrExec(ctx, dest, true)
 	return err
 }
 
-// Exec executes the INSERT and optionally scans RETURNING/OUTPUT results into dest when provided.
+// Exec executes the INSERT and optionally scans RETURNING/OUTPUT/FINAL TABLE results into dest when provided.
 func (q *InsertQuery) Exec(ctx context.Context, dest ...any) (sql.Result, error) {
 	return q.scanOrExec(ctx, dest, len(dest) > 0)
 }
@@ -678,6 +705,7 @@ func (q *InsertQuery) afterInsertHook(ctx context.Context) error {
 func (q *InsertQuery) tryLastInsertID(res sql.Result, dest []any) error {
 	if q.db.HasFeature(feature.Returning) ||
 		q.db.HasFeature(feature.Output) ||
+		q.db.Dialect().Name() == dialect.DB2 ||
 		q.table == nil ||
 		len(q.table.PKs) != 1 ||
 		!q.table.PKs[0].AutoIncrement {

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/schema"
 )
 
@@ -18,6 +19,10 @@ func TestQueryHook(t *testing.T) {
 func testQueryHook(t *testing.T, dbName string, db *bun.DB) {
 	hook := &queryHook{}
 	db.AddQueryHook(hook)
+	from := ""
+	if db.Dialect().Name() == dialect.DB2 {
+		from = " FROM SYSIBM.SYSDUMMY1"
+	}
 
 	{
 		hook.reset()
@@ -26,17 +31,17 @@ func testQueryHook(t *testing.T, dbName string, db *bun.DB) {
 		) context.Context {
 			require.Equal(t, "SELECT", event.Operation())
 			require.Equal(
-				t, "SELECT * FROM (SELECT 1 AS c) AS t WHERE (1 = 2)", string(event.Query))
+				t, "SELECT * FROM (SELECT 1 AS c"+from+") AS t WHERE (1 = 2)", string(event.Query))
 
 			b, err := event.IQuery.AppendQuery(schema.NewNopQueryGen(), nil)
 			require.NoError(t, err)
-			require.Equal(t, "SELECT * FROM (SELECT 1 AS c) AS t WHERE (? = ?)", string(b))
+			require.Equal(t, "SELECT * FROM (SELECT 1 AS c"+from+") AS t WHERE (? = ?)", string(b))
 
 			return ctx
 		}
 
 		_, err := db.NewSelect().
-			TableExpr("(SELECT 1 AS c) AS t").
+			TableExpr("(SELECT 1 AS c"+from+") AS t").
 			Where("? = ?", 1, 2).
 			Exec(ctx)
 		require.NoError(t, err)
@@ -49,11 +54,11 @@ func testQueryHook(t *testing.T, dbName string, db *bun.DB) {
 			ctx context.Context, event *bun.QueryEvent,
 		) context.Context {
 			require.Equal(t, "SELECT", event.Operation())
-			require.Equal(t, "SELECT 1", string(event.Query))
+			require.Equal(t, "SELECT 1"+from, string(event.Query))
 			return ctx
 		}
 
-		_, err := db.Exec("SELECT 1")
+		_, err := db.Exec("SELECT 1" + from)
 		require.NoError(t, err)
 		hook.require(t)
 	}
@@ -64,14 +69,12 @@ func testQueryHook(t *testing.T, dbName string, db *bun.DB) {
 			ctx context.Context, event *bun.QueryEvent,
 		) context.Context {
 			require.Equal(t, "SELECT", event.Operation())
-			require.Equal(t, "\n\t\t\tSELECT 1\n\t\t", string(event.Query))
+			require.Equal(t, "\n\t\t\tSELECT 1"+from+"\n\t\t", string(event.Query))
 			return ctx
 		}
 
 		var num int
-		err := db.QueryRow(`
-			SELECT 1
-		`).Scan(&num)
+		err := db.QueryRow("\n\t\t\tSELECT 1" + from + "\n\t\t").Scan(&num)
 		require.NoError(t, err)
 		require.Equal(t, 1, num)
 		hook.require(t)

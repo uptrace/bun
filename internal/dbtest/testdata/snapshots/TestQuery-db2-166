@@ -1,0 +1,1 @@
+SELECT "int", "uint", "str", "time", "bool", "empty_str" FROM FINAL TABLE (INSERT INTO "models" ("int", "uint", "str", "time", "bool", "empty_str") VALUES (DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT)) ORDER BY INPUT SEQUENCE
