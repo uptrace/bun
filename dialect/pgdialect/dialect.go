@@ -105,6 +105,7 @@ func (d *Dialect) OnTable(table *schema.Table) {
 
 func (d *Dialect) onField(field *schema.Field) {
 	field.DiscoveredSQLType = fieldSQLType(field)
+	field.ValuesSQLType = valuesSQLType(field.DiscoveredSQLType)
 
 	if field.AutoIncrement && !field.Identity {
 		switch field.DiscoveredSQLType {
@@ -124,7 +125,7 @@ func (d *Dialect) onField(field *schema.Field) {
 	}
 
 	if field.Tag.HasOption("multirange") || strings.HasSuffix(field.UserSQLType, "multirange") {
-		field.Scan = arrayScanner(field.StructField.Type)
+		field.Scan = newCollectionScanner(field.StructField.Type, multirangeSyntax)
 		return
 	}
 

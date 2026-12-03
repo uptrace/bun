@@ -78,7 +78,9 @@ func (p *pgparser) readSubstring(ch byte, escaped bool) ([]byte, error) {
 		ch = next
 	}
 
-	if bytes.HasPrefix(p.buf, []byte("\\x")) && len(p.buf)%2 == 0 {
+	// Only array elements can be bytea. hstore keys and values are always
+	// text, so a leading \x there is part of the string.
+	if escaped && bytes.HasPrefix(p.buf, []byte("\\x")) && len(p.buf)%2 == 0 {
 		data := p.buf[2:]
 		buf := make([]byte, hex.DecodedLen(len(data)))
 		n, err := hex.Decode(buf, data)
@@ -95,11 +97,22 @@ func (p *pgparser) ReadRange(ch byte) ([]byte, error) {
 	p.buf = p.buf[:0]
 	p.buf = append(p.buf, ch)
 
+	var quoted bool
 	for p.Valid() {
 		ch = p.Read()
 		p.buf = append(p.buf, ch)
-		if ch == ']' || ch == ')' {
-			break
+		switch ch {
+		case '\\':
+			if p.Valid() {
+				p.buf = append(p.buf, p.Read())
+			}
+		case '"':
+			// A doubled quote inside a bound toggles twice, preserving the quoted state.
+			quoted = !quoted
+		case ']', ')':
+			if !quoted {
+				return p.buf, nil
+			}
 		}
 	}
 
