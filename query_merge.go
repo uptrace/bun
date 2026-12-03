@@ -104,6 +104,9 @@ func (q *MergeQuery) ModelTableExpr(query string, args ...any) *MergeQuery {
 // Supported for PostgreSQL 17+ and MSSQL (via OUTPUT clause)
 func (q *MergeQuery) Returning(query string, args ...any) *MergeQuery {
 	q.addReturning(schema.SafeQuery(query, args))
+	if q.db.Dialect().Name() == dialect.DB2 && q.hasReturning() {
+		q.setErr(feature.NewNotSupportError(feature.MergeReturning))
+	}
 	return q
 }
 
@@ -184,7 +187,7 @@ func (q *MergeQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err e
 	}
 
 	b = append(b, "MERGE "...)
-	if q.db.dialect.Name() == dialect.PG {
+	if q.db.dialect.Name() == dialect.PG || q.db.dialect.Name() == dialect.DB2 {
 		b = append(b, "INTO "...)
 	}
 
@@ -229,8 +232,10 @@ func (q *MergeQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err e
 		}
 	}
 
-	// A MERGE statement must be terminated by a semi-colon (;).
-	b = append(b, ";"...)
+	// SQL Server requires MERGE to end with a semicolon.
+	if q.db.dialect.Name() != dialect.DB2 {
+		b = append(b, ";"...)
+	}
 
 	return b, nil
 }

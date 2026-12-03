@@ -1,0 +1,1 @@
+/* test */ SELECT "id" FROM FINAL TABLE (INSERT INTO "models" ("id", "str", "column_name") VALUES (DEFAULT, '', value)) ORDER BY INPUT SEQUENCE

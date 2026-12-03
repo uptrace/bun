@@ -4,12 +4,114 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 )
+
+func TestSelectWithoutTable(t *testing.T) {
+	for _, newDialect := range []func() *Dialect{NewLUW, NewZOS, NewIBMi} {
+		d := newDialect()
+		t.Run(d.Target().String(), func(t *testing.T) {
+			db := bun.NewDB(nil, d)
+			q := db.NewSelect().ColumnExpr("42")
+			if got, want := q.String(), "SELECT 42 FROM SYSIBM.SYSDUMMY1"; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+			nested := db.NewSelect().TableExpr("(?) AS t", q)
+			if got, want := nested.String(), "SELECT * FROM (SELECT 42 FROM SYSIBM.SYSDUMMY1) AS t"; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestInsertReturning(t *testing.T) {
+	type Item struct {
+		bun.BaseModel `bun:"table:items"`
+		ID            int64 `bun:",pk,autoincrement"`
+		Name          string
+	}
+	db := bun.NewDB(nil, NewLUW())
+	items := []Item{{Name: "generated"}, {ID: 100, Name: "explicit"}}
+	q := db.NewInsert().Model(&items)
+	want := `SELECT "id" FROM FINAL TABLE (INSERT INTO "items" ("id", "name") VALUES (DEFAULT, 'generated'), (100, 'explicit')) ORDER BY INPUT SEQUENCE`
+	if got := q.String(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := q.String(); got != want {
+		t.Fatalf("query generation mutated the query: got %q, want %q", got, want)
+	}
+	explicit := db.NewInsert().Model(&Item{ID: 100, Name: "explicit"})
+	want = `INSERT INTO "items" ("id", "name") VALUES (100, 'explicit')`
+	if got := explicit.String(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestUnsupportedUpsert(t *testing.T) {
+	type Item struct {
+		bun.BaseModel `bun:"table:items"`
+		ID            int64 `bun:",pk"`
+	}
+	db := bun.NewDB(nil, NewLUW())
+
+	_, err := db.NewInsert().Model(&Item{ID: 1}).On("CONFLICT DO NOTHING").AppendQuery(db.QueryGen(), nil)
+	var unsupported *feature.NotSupportError
+	if !errors.As(err, &unsupported) || unsupported.Flag != feature.InsertOnConflict {
+		t.Fatalf("expected InsertOnConflict support error, got %v", err)
+	}
+
+	if _, err := db.NewInsert().Model(&Item{ID: 1}).Replace().AppendQuery(db.QueryGen(), nil); err == nil {
+		t.Fatal("expected REPLACE to be rejected")
+	}
+
+	// Ignore is a no-op on dialects without INSERT IGNORE / ON CONFLICT.
+	got, err := db.NewInsert().Model(&Item{ID: 1}).Ignore().AppendQuery(db.QueryGen(), nil)
+	if err != nil || string(got) != `INSERT INTO "items" ("id") VALUES (1)` {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestAppendBytes(t *testing.T) {
+	d := New()
+	if got := string(d.AppendBytes(nil, nil)); got != "NULL" {
+		t.Fatalf("nil: got %q", got)
+	}
+	if got := string(d.AppendBytes(nil, []byte{})); got != "BLOB(X'')" {
+		t.Fatalf("empty: got %q", got)
+	}
+	if got := string(d.AppendBytes(nil, []byte{0x00, 0xff})); got != "BLOB(X'00ff')" {
+		t.Fatalf("small: got %q", got)
+	}
+	if got := string(d.AppendBytes(nil, make([]byte, maxHexConstantBytes))); strings.Contains(got, "||") {
+		t.Fatal("value at the limit must not be split")
+	}
+
+	got := string(d.AppendBytes(nil, make([]byte, 2*maxHexConstantBytes+1)))
+	if !strings.HasPrefix(got, "(BLOB(X'") || !strings.HasSuffix(got, "'))") || strings.Count(got, " || ") != 2 {
+		t.Fatalf("expected three concatenated chunks, got prefix %q", got[:20])
+	}
+	for _, part := range strings.Split(strings.Trim(got, "()"), " || ") {
+		hexLen := len(strings.TrimSuffix(strings.TrimPrefix(strings.Trim(part, "()"), "BLOB(X'"), "'"))
+		if hexLen > 32672 {
+			t.Fatalf("chunk has %d hex digits, exceeds Db2 limit", hexLen)
+		}
+	}
+}
+
+func TestMergeReturningUnsupported(t *testing.T) {
+	db := bun.NewDB(nil, NewLUW())
+	_, err := db.NewMerge().Returning("*").AppendQuery(db.QueryGen(), nil)
+	var unsupported *feature.NotSupportError
+	if !errors.As(err, &unsupported) || unsupported.Flag != feature.MergeReturning {
+		t.Fatalf("expected MergeReturning support error, got %v", err)
+	}
+}
 
 func TestDialect(t *testing.T) {
 	d := New()

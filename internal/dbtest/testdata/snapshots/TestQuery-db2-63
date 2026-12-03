@@ -1,0 +1,1 @@
+UPDATE "models" SET "str" = '', foo = 'bar' WHERE ("id" = NULL)

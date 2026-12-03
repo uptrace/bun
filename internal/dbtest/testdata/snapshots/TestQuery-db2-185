@@ -1,0 +1,1 @@
+/* test */ UPDATE "models" SET name = 'new-name' WHERE (id = 1)

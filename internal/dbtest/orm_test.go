@@ -45,9 +45,8 @@ func TestORM(t *testing.T) {
 		createTestSchema(t, db)
 
 		for _, test := range tests {
-			loadTestData(t, ctx, db)
-
 			t.Run(funcName(test.fn), func(t *testing.T) {
+				loadTestData(t, ctx, db)
 				test.fn(t, db)
 			})
 		}
@@ -73,7 +72,7 @@ func testBookRelations(t *testing.T, db *bun.DB) {
 		Relation("Translations.Comments", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Order("text")
 		}).
-		OrderExpr("book.id ASC").
+		Order("book.id ASC").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -130,14 +129,14 @@ func testAuthorRelations(t *testing.T, db *bun.DB) {
 		Model(&author).
 		Column("author.*").
 		Relation("Books", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.Column("book.id", "book.author_id", "book.editor_id").OrderExpr("book.id ASC")
+			return q.Column("book.id", "book.author_id", "book.editor_id").Order("book.id ASC")
 		}).
 		Relation("Books.Author").
 		Relation("Books.Editor").
 		Relation("Books.Translations", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.OrderExpr("tr.id ASC")
+			return q.Order("tr.id ASC")
 		}).
-		OrderExpr("author.id ASC").
+		Order("author.id ASC").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -180,12 +179,12 @@ func testGenreRelations(t *testing.T, db *bun.DB) {
 		Model(&genre).
 		Column("genre.*").
 		Relation("Books", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.ColumnExpr("book.id")
+			return q.Column("book.id")
 		}).
 		Relation("Books.Translations", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.OrderExpr("tr.id ASC")
+			return q.Order("tr.id ASC")
 		}).
-		OrderExpr("genre.id ASC").
+		Order("genre.id ASC").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -216,11 +215,11 @@ func testTranslationRelations(t *testing.T, db *bun.DB) {
 		Model(&translation).
 		Column("tr.*").
 		Relation("Book", func(q *bun.SelectQuery) *bun.SelectQuery {
-			return q.ColumnExpr("book.id AS book__id")
+			return q.ColumnExpr("? AS ?", bun.Ident("book.id"), bun.Ident("book__id"))
 		}).
 		Relation("Book.Author").
 		Relation("Book.Editor").
-		OrderExpr("tr.id ASC").
+		Order("tr.id ASC").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -237,6 +236,9 @@ func testTranslationRelations(t *testing.T, db *bun.DB) {
 }
 
 func testBulkUpdate(t *testing.T, db *bun.DB) {
+	if db.Dialect().Name() == dialect.DB2 {
+		t.Skip("Db2 does not support this WITH ... UPDATE ... FROM syntax; MERGE is covered by TestDB2NativeSQL")
+	}
 	if !db.Dialect().Features().Has(feature.CTE) {
 		t.Skip()
 	}
@@ -278,7 +280,7 @@ func testRelationColumn(t *testing.T, db *bun.DB) {
 		Relation("Author", func(q *bun.SelectQuery) *bun.SelectQuery {
 			return q.Column("name")
 		}).
-		OrderExpr("book.id").
+		Order("book.id").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -303,7 +305,7 @@ func testRelationExcludeAll(t *testing.T, db *bun.DB) {
 		}).
 		Relation("Author.Avatar").
 		Relation("Editor").
-		OrderExpr("book.id").
+		Order("book.id").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -334,7 +336,7 @@ func testRelationExcludeAll(t *testing.T, db *bun.DB) {
 		}).
 		Relation("Author.Avatar").
 		Relation("Editor").
-		OrderExpr("book.id").
+		Order("book.id").
 		Limit(1).
 		Scan(ctx)
 	require.NoError(t, err)
@@ -372,7 +374,7 @@ func testRelationBelongsToSelf(t *testing.T, db *bun.DB) {
 	require.NoError(t, err)
 
 	models = nil
-	err = db.NewSelect().Model(&models).Relation("Model").OrderExpr("m.id ASC").Scan(ctx)
+	err = db.NewSelect().Model(&models).Relation("Model").Order("m.id ASC").Scan(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []Model{
 		{ID: 1},
@@ -428,7 +430,7 @@ func testM2MRelationExcludeColumn(t *testing.T, db *bun.DB) {
 	order := new(Order)
 	err = db.NewSelect().
 		Model(order).
-		Where("id = ?", 1).
+		Where("? = ?", bun.Ident("id"), 1).
 		Relation("Items", func(sq *bun.SelectQuery) *bun.SelectQuery {
 			return sq.ExcludeColumn("updated_at")
 		}).
@@ -440,7 +442,7 @@ func testCompositeHasMany(t *testing.T, db *bun.DB) {
 	department := new(Department)
 	err := db.NewSelect().
 		Model(department).
-		Where("company_no=? AND no=?", "company one", "hr").
+		Where("? = ? AND ? = ?", bun.Ident("company_no"), "company one", bun.Ident("no"), "hr").
 		Relation("Employees").
 		Scan(ctx)
 	require.NoError(t, err)
@@ -505,7 +507,7 @@ func testCompositeM2M(t *testing.T, db *bun.DB) {
 
 	err = db.NewSelect().
 		Model(&ordersOut).
-		Where("id = ?", 12).
+		Where("? = ?", bun.Ident("id"), 12).
 		Relation("Items").
 		Scan(ctx)
 	require.NoError(t, err)
@@ -516,7 +518,7 @@ func testCompositeM2M(t *testing.T, db *bun.DB) {
 
 	err = db.NewSelect().
 		Model(&ordersOut2).
-		Where("id = ?", 13).
+		Where("? = ?", bun.Ident("id"), 13).
 		Relation("Items").
 		Scan(ctx)
 	require.NoError(t, err)
@@ -563,12 +565,12 @@ func testHasOneRelationWithOpts(t *testing.T, db *bun.DB) {
 		RelationWithOpts("Profile", bun.RelationOpts{
 			AdditionalJoinOnConditions: []schema.QueryWithArgs{
 				{
-					Query: "profile.lang = ?",
-					Args:  []any{"ru"},
+					Query: "? = ?",
+					Args:  []any{bun.Ident("profile.lang"), "ru"},
 				},
 			},
 		}).
-		Where("u.id IN ?", bun.Tuple([]int64{1, 2})).
+		Where("? IN ?", bun.Ident("u.id"), bun.Tuple([]int64{1, 2})).
 		Scan(ctx)
 	require.NoError(t, err)
 	require.Len(t, outUsers1, 2)
@@ -583,10 +585,10 @@ func testHasOneRelationWithOpts(t *testing.T, db *bun.DB) {
 		Model(&outUsers2).
 		RelationWithOpts("Profile", bun.RelationOpts{
 			Apply: func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Where("profile.lang = ?", "ru")
+				return q.Where("? = ?", bun.Ident("profile.lang"), "ru")
 			},
 		}).
-		Where("u.id IN ?", bun.Tuple([]int64{1, 2})).
+		Where("? IN ?", bun.Ident("u.id"), bun.Tuple([]int64{1, 2})).
 		Scan(ctx)
 	require.NoError(t, err)
 	require.Len(t, outUsers2, 1)
@@ -638,12 +640,12 @@ func testHasManyRelationWithOpts(t *testing.T, db *bun.DB) {
 		RelationWithOpts("Profiles", bun.RelationOpts{
 			AdditionalJoinOnConditions: []schema.QueryWithArgs{
 				{
-					Query: "profile.lang = ?",
-					Args:  []any{"ru"},
+					Query: "? = ?",
+					Args:  []any{bun.Ident("profile.lang"), "ru"},
 				},
 			},
 		}).
-		Where("u.id IN ?", bun.Tuple([]int64{1, 2})).
+		Where("? IN ?", bun.Ident("u.id"), bun.Tuple([]int64{1, 2})).
 		Scan(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []*User{
@@ -657,10 +659,10 @@ func testHasManyRelationWithOpts(t *testing.T, db *bun.DB) {
 		Model(&outUsers2).
 		RelationWithOpts("Profiles", bun.RelationOpts{
 			Apply: func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Where("profile.lang = ?", "ru")
+				return q.Where("? = ?", bun.Ident("profile.lang"), "ru")
 			},
 		}).
-		Where("u.id IN ?", bun.Tuple([]int64{1, 2})).
+		Where("? IN ?", bun.Ident("u.id"), bun.Tuple([]int64{1, 2})).
 		Scan(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []*User{
@@ -885,7 +887,7 @@ type Image struct {
 
 type Author struct {
 	ID    int     `bun:",pk"`
-	Name  string  `bun:",unique"`
+	Name  string  `bun:",notnull,unique"`
 	Books []*Book `bun:"rel:has-many"`
 
 	AvatarID int
@@ -951,9 +953,9 @@ type Translation struct {
 	bun.BaseModel `bun:"alias:tr"`
 
 	ID     int    `bun:",pk"`
-	BookID int    `bun:"unique:book_id_lang"`
+	BookID int    `bun:",notnull,unique:book_id_lang"`
 	Book   *Book  `bun:"rel:belongs-to"`
-	Lang   string `bun:"unique:book_id_lang"`
+	Lang   string `bun:",notnull,unique:book_id_lang"`
 
 	Comments []Comment `bun:"rel:has-many,join:id=trackable_id,join:type=trackable_type,polymorphic"`
 }

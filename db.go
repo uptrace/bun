@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 	"github.com/uptrace/bun/internal"
 	"github.com/uptrace/bun/schema"
@@ -762,6 +763,8 @@ func (tx Tx) BeginTx(ctx context.Context, _ *sql.TxOptions) (Tx, error) {
 	query := "SAVEPOINT " + qName
 	if tx.db.HasFeature(feature.MSSavepoint) {
 		query = "SAVE TRANSACTION " + qName
+	} else if tx.db.Dialect().Name() == dialect.DB2 {
+		query += " ON ROLLBACK RETAIN CURSORS"
 	}
 	_, err = tx.ExecContext(ctx, query)
 	if err != nil {

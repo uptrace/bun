@@ -54,6 +54,19 @@ func TestFieldSQLType(t *testing.T) {
 	}
 }
 
+func TestJSONStorageType(t *testing.T) {
+	type model struct {
+		Explicit map[string]string `bun:",type:json"`
+		JSONB    map[string]string `bun:",type:jsonb"`
+	}
+	table := New().Tables().Get(reflect.TypeFor[model]())
+	for _, name := range []string{"explicit", "jsonb"} {
+		if got := table.FieldMap[name].CreateTableSQLType; got != "CLOB" {
+			t.Errorf("%s: got %q, want CLOB", name, got)
+		}
+	}
+}
+
 // TestOnTablePreservesUserSQLType guards against overriding an explicit
 // bun:"type:..." tag, which must always win over the discovered type.
 func TestOnTablePreservesUserSQLType(t *testing.T) {

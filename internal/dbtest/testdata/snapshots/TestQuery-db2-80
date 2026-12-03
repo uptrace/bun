@@ -1,0 +1,1 @@
+SELECT "str" FROM FINAL TABLE (INSERT INTO "models" ("id", "str") VALUES (42, 'custom'), (43, 'custom')) ORDER BY INPUT SEQUENCE

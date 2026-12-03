@@ -340,8 +340,8 @@ func testSelectScan(t *testing.T, db *bun.DB) {
 	require.Equal(t, 10, num)
 
 	err = db.NewSelect().
-		ColumnExpr("t.num").
-		TableExpr("(SELECT 10 AS num) AS t").
+		Column("t.num").
+		TableExpr("(?) AS ?", db.NewSelect().ColumnExpr("10 AS ?", bun.Ident("num")), bun.Ident("t")).
 		Where("1 = 2").
 		Scan(ctx, &num)
 	require.Equal(t, sql.ErrNoRows, err)
@@ -367,8 +367,8 @@ func testSelectCount(t *testing.T, db *bun.DB) {
 	q := db.NewSelect().
 		With("t", values).
 		Column("t.num").
-		TableExpr("t").
-		OrderExpr("t.num DESC").
+		Table("t").
+		Order("t.num DESC").
 		Limit(1)
 
 	var num int
@@ -384,7 +384,7 @@ func testSelectCount(t *testing.T, db *bun.DB) {
 func testSelectMap(t *testing.T, db *bun.DB) {
 	var m map[string]any
 	err := db.NewSelect().
-		ColumnExpr("10 AS num").
+		ColumnExpr("10 AS ?", bun.Ident("num")).
 		Scan(ctx, &m)
 	require.NoError(t, err)
 	switch v := m["num"]; v.(type) {
@@ -411,7 +411,7 @@ func testSelectMapSlice(t *testing.T, db *bun.DB) {
 	var ms []map[string]any
 	err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
+		Table("t").
 		Scan(ctx, &ms)
 	require.NoError(t, err)
 	require.Len(t, ms, 3)
@@ -430,13 +430,15 @@ func testSelectStruct(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("10 AS num, 'hello' as str").
+		ColumnExpr("10 AS ?, 'hello' AS ?", bun.Ident("num"), bun.Ident("str")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, 10, model.Num)
 	require.Equal(t, "hello", model.Str)
 
-	err = db.NewSelect().TableExpr("(SELECT 42 AS num) AS t").Where("1 = 2").Scan(ctx, model)
+	err = db.NewSelect().
+		TableExpr("(?) AS ?", db.NewSelect().ColumnExpr("42 AS ?", bun.Ident("num")), bun.Ident("t")).
+		Where("1 = 2").Scan(ctx, model)
 	require.Equal(t, sql.ErrNoRows, err)
 
 	err = db.NewSelect().ColumnExpr("1 as unknown_column").Scan(ctx, model)
@@ -454,7 +456,7 @@ func testSelectNestedStructValue(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("10 AS num, 'hello' as sub__str").
+		ColumnExpr("10 AS ?, 'hello' AS ?", bun.Ident("num"), bun.Ident("sub__str")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, 10, model.Num)
@@ -473,7 +475,7 @@ func testSelectNestedStructPtr(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("10 AS num").
+		ColumnExpr("10 AS ?", bun.Ident("num")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, 10, model.Num)
@@ -481,7 +483,7 @@ func testSelectNestedStructPtr(t *testing.T, db *bun.DB) {
 
 	model = new(Model)
 	err = db.NewSelect().
-		ColumnExpr("10 AS num, 'hello' AS sub__str").
+		ColumnExpr("10 AS ?, 'hello' AS ?", bun.Ident("num"), bun.Ident("sub__str")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, 10, model.Num)
@@ -489,7 +491,7 @@ func testSelectNestedStructPtr(t *testing.T, db *bun.DB) {
 
 	model = new(Model)
 	err = db.NewSelect().
-		ColumnExpr("10 AS num, NULL AS sub__str").
+		ColumnExpr("10 AS ?, NULL AS ?", bun.Ident("num"), bun.Ident("sub__str")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, 10, model.Num)
@@ -514,7 +516,7 @@ func testSelectStructSlice(t *testing.T, db *bun.DB) {
 	models := make([]Model, 0)
 	err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
+		Table("t").
 		Scan(ctx, &models)
 	require.NoError(t, err)
 	require.Len(t, models, 3)
@@ -537,7 +539,7 @@ func testSelectSingleSlice(t *testing.T, db *bun.DB) {
 	var ns []int
 	err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
+		Table("t").
 		Scan(ctx, &ns)
 	require.NoError(t, err)
 	require.Equal(t, []int{1, 2, 3}, ns)
@@ -558,7 +560,7 @@ func testSelectMultiSlice(t *testing.T, db *bun.DB) {
 	var ss []string
 	err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
+		Table("t").
 		Scan(ctx, &ns, &ss)
 	require.NoError(t, err)
 	require.Equal(t, []int{1, 2, 3}, ns)
@@ -572,13 +574,13 @@ func testSelectJSONMap(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("? AS map", map[string]string{"hello": "world"}).
+		ColumnExpr("? AS ?", map[string]string{"hello": "world"}, bun.Ident("map")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"hello": "world"}, model.Map)
 
 	err = db.NewSelect().
-		ColumnExpr("NULL AS map").
+		ColumnExpr("NULL AS ?", bun.Ident("map")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, map[string]string(nil), model.Map)
@@ -595,13 +597,13 @@ func testSelectJSONStruct(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("? AS struct", Struct{Hello: "world"}).
+		ColumnExpr("? AS ?", Struct{Hello: "world"}, bun.Ident("struct")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, Struct{Hello: "world"}, model.Struct)
 
 	err = db.NewSelect().
-		ColumnExpr("NULL AS struct").
+		ColumnExpr("NULL AS ?", bun.Ident("struct")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, Struct{}, model.Struct)
@@ -614,13 +616,13 @@ func testSelectRawMessage(t *testing.T, db *bun.DB) {
 
 	model := new(Model)
 	err := db.NewSelect().
-		ColumnExpr("? AS raw", map[string]string{"hello": "world"}).
+		ColumnExpr("? AS ?", map[string]string{"hello": "world"}, bun.Ident("raw")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, `{"hello":"world"}`, string(model.Raw))
 
 	err = db.NewSelect().
-		ColumnExpr("NULL AS raw").
+		ColumnExpr("NULL AS ?", bun.Ident("raw")).
 		Scan(ctx, model)
 	require.NoError(t, err)
 	require.Nil(t, model.Raw)
@@ -634,7 +636,7 @@ func testScanNullVar(t *testing.T, db *bun.DB) {
 }
 
 func testScanSingleRow(t *testing.T, db *bun.DB) {
-	rows, err := db.QueryContext(ctx, "SELECT 42")
+	rows, err := db.NewSelect().ColumnExpr("42").Rows(ctx)
 	require.NoError(t, err)
 	defer rows.Close()
 
@@ -661,8 +663,8 @@ func testScanSingleRowByRow(t *testing.T, db *bun.DB) {
 
 	rows, err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
-		OrderExpr("t.num DESC").
+		Table("t").
+		Order("t.num DESC").
 		Rows(ctx)
 	require.NoError(t, err)
 	defer rows.Close()
@@ -695,8 +697,8 @@ func testScanRows(t *testing.T, db *bun.DB) {
 
 	rows, err := db.NewSelect().
 		With("t", values).
-		TableExpr("t").
-		OrderExpr("t.num DESC").
+		Table("t").
+		Order("t.num DESC").
 		Rows(ctx)
 	require.NoError(t, err)
 	defer rows.Close()
@@ -719,7 +721,7 @@ func testRunInTx(t *testing.T, db *bun.DB) {
 
 	err = db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		_, err := tx.NewUpdate().Model((*Counter)(nil)).
-			Set("count = count + 1").
+			Set("? = ? + 1", bun.Ident("count"), bun.Ident("count")).
 			Where("1 = 1").
 			Exec(ctx)
 		return err
@@ -733,7 +735,7 @@ func testRunInTx(t *testing.T, db *bun.DB) {
 
 	err = db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		if _, err := tx.NewUpdate().Model((*Counter)(nil)).
-			Set("count = count + 1").
+			Set("? = ? + 1", bun.Ident("count"), bun.Ident("count")).
 			Where("TRUE").
 			Exec(ctx); err != nil {
 			return err
@@ -855,15 +857,19 @@ func testSelectBool(t *testing.T, db *bun.DB) {
 }
 
 func testRawQuery(t *testing.T, db *bun.DB) {
+	query := "SELECT ?"
+	if db.Dialect().Name() == dialect.DB2 {
+		query += " FROM SYSIBM.SYSDUMMY1"
+	}
 	var num int
-	err := db.NewRaw("SELECT ?", 123).Scan(ctx, &num)
+	err := db.NewRaw(query, 123).Scan(ctx, &num)
 
 	require.NoError(t, err)
 	require.Equal(t, 123, num)
 
 	_ = db.RunInTx(context.Background(), nil, func(ctx context.Context, tx bun.Tx) error {
 		var num int
-		err := db.NewRaw("SELECT ?", 456).Scan(ctx, &num)
+		err := db.NewRaw(query, 456).Scan(ctx, &num)
 		require.NoError(t, err)
 		require.Equal(t, 456, num)
 		return nil
@@ -871,8 +877,9 @@ func testRawQuery(t *testing.T, db *bun.DB) {
 
 	conn, err := db.Conn(context.Background())
 	require.NoError(t, err)
+	defer conn.Close()
 
-	err = conn.NewRaw("SELECT ?", 789).Scan(ctx, &num)
+	err = conn.NewRaw(query, 789).Scan(ctx, &num)
 	require.NoError(t, err)
 	require.Equal(t, 789, num)
 }
@@ -901,7 +908,7 @@ func testFKViolation(t *testing.T, db *bun.DB) {
 	_, err := db.NewCreateTable().
 		Model((*Deck)(nil)).
 		IfNotExists().
-		ForeignKey("(user_id) REFERENCES users (id) ON DELETE CASCADE").
+		ForeignKey("(?) REFERENCES ? (?) ON DELETE CASCADE", bun.Ident("user_id"), bun.Ident("users"), bun.Ident("id")).
 		Exec(ctx)
 	require.NoError(t, err)
 	mustDropTableOnCleanup(t, ctx, db, (*Deck)(nil))
@@ -926,6 +933,9 @@ func testFKViolation(t *testing.T, db *bun.DB) {
 }
 
 func testWithForeignKeysAndRules(t *testing.T, db *bun.DB) {
+	if db.Dialect().Name() == dialect.DB2 {
+		t.Skip("Db2 supports only NO ACTION or RESTRICT for ON UPDATE, not CASCADE")
+	}
 	type User struct {
 		ID   int    `bun:",pk"`
 		Type string `bun:",pk"`
@@ -1250,17 +1260,21 @@ func testInterfaceAny(t *testing.T, db *bun.DB) {
 	}
 
 	model := new(Model)
-	err := db.NewSelect().ColumnExpr("NULL AS value").Scan(ctx, model)
+	err := db.NewSelect().ColumnExpr("NULL AS ?", bun.Ident("value")).Scan(ctx, model)
 	require.NoError(t, err)
 	require.Nil(t, model.Value)
 
 	model = new(Model)
-	err = db.NewSelect().ColumnExpr(`'hello' AS value`).Scan(ctx, model)
+	err = db.NewSelect().ColumnExpr(`'hello' AS ?`, bun.Ident("value")).Scan(ctx, model)
 	require.NoError(t, err)
-	require.Equal(t, "hello", model.Value)
+	if db.Dialect().Name() == dialect.DB2 {
+		require.Equal(t, []byte("hello"), model.Value)
+	} else {
+		require.Equal(t, "hello", model.Value)
+	}
 
 	model = new(Model)
-	err = db.NewSelect().ColumnExpr(`42 AS value`).Scan(ctx, model)
+	err = db.NewSelect().ColumnExpr(`42 AS ?`, bun.Ident("value")).Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, int64(42), model.Value)
 }
@@ -1271,12 +1285,12 @@ func testInterfaceJSON(t *testing.T, db *bun.DB) {
 	}
 
 	model := new(Model)
-	err := db.NewSelect().ColumnExpr("NULL AS value").Scan(ctx, model)
+	err := db.NewSelect().ColumnExpr("NULL AS ?", bun.Ident("value")).Scan(ctx, model)
 	require.NoError(t, err)
 	require.Nil(t, model.Value)
 
 	model = new(Model)
-	err = db.NewSelect().ColumnExpr(`'"hello"' AS value`).Scan(ctx, model)
+	err = db.NewSelect().ColumnExpr(`'"hello"' AS ?`, bun.Ident("value")).Scan(ctx, model)
 	require.NoError(t, err)
 	require.Equal(t, "hello", model.Value)
 }
@@ -1359,6 +1373,9 @@ func testRecursiveCTEUnion(t *testing.T, db *bun.DB) {
 		t.Skip("MSSQL uses a different recursive CTE syntax")
 		return
 	}
+	if db.Dialect().Name() == dialect.DB2 {
+		t.Skip("Db2 requires an explicit recursive CTE column list without RECURSIVE; covered by TestDB2NativeSQL")
+	}
 
 	type Model struct {
 		bun.BaseModel `bun:"test_models,alias:m"`
@@ -1400,9 +1417,9 @@ func testRecursiveCTEUnion(t *testing.T, db *bun.DB) {
 }
 
 func testUnion(t *testing.T, db *bun.DB) {
-	union := db.NewSelect().ColumnExpr("1 as n").
-		Union(db.NewSelect().ColumnExpr("2 as n")).
-		Union(db.NewSelect().ColumnExpr("3 as n"))
+	union := db.NewSelect().ColumnExpr("1 AS ?", bun.Ident("n")).
+		Union(db.NewSelect().ColumnExpr("2 AS ?", bun.Ident("n"))).
+		Union(db.NewSelect().ColumnExpr("3 AS ?", bun.Ident("n")))
 
 	query := db.NewSelect().
 		TableExpr("(?) as n", union).
@@ -1450,6 +1467,9 @@ func testBinaryData(t *testing.T, db *bun.DB) {
 }
 
 func testUpsert(t *testing.T, db *bun.DB) {
+	if db.Dialect().Name() == dialect.DB2 {
+		t.Skip("Db2 uses MERGE rather than INSERT ON CONFLICT")
+	}
 	if db.Dialect().Name() == dialect.MSSQL {
 		t.Skip("mssql")
 	}
@@ -1484,6 +1504,9 @@ func testUpsert(t *testing.T, db *bun.DB) {
 }
 
 func testMultiUpdate(t *testing.T, db *bun.DB) {
+	if db.Dialect().Name() == dialect.DB2 {
+		t.Skip("Db2 does not support this WITH ... UPDATE ... FROM syntax; use MERGE")
+	}
 	if !db.Dialect().Features().Has(feature.CTE) {
 		t.Skip()
 		return
@@ -1793,7 +1816,7 @@ func testRunInTxAndSavepoint(t *testing.T, db *bun.DB) {
 	err = db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		err := tx.RunInTx(ctx, nil, func(ctx context.Context, sp bun.Tx) error {
 			_, err := sp.NewUpdate().Model((*Counter)(nil)).
-				Set("count = count + 1").
+				Set("? = ? + 1", bun.Ident("count"), bun.Ident("count")).
 				Where("1 = 1").
 				Exec(ctx)
 			return err

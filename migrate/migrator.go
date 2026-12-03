@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 )
 
@@ -486,6 +487,33 @@ func (m *Migrator) MarkApplied(ctx context.Context, migration *Migration) error 
 				Set("group_id = VALUES(group_id)").
 				Set("migrated_at = VALUES(migrated_at)")
 		case m.db.HasFeature(feature.Merge):
+			if m.db.Dialect().Name() == dialect.DB2 {
+				source := m.db.NewSelect().ColumnExpr(
+					"? AS ?, ? AS ?",
+					migration.Name, bun.Ident("name"), migration.GroupID, bun.Ident("group_id"),
+				)
+				if migration.MigratedAt.IsZero() {
+					source.ColumnExpr("CURRENT_TIMESTAMP AS ?", bun.Ident("migrated_at"))
+				} else {
+					source.ColumnExpr("? AS ?", migration.MigratedAt, bun.Ident("migrated_at"))
+				}
+				_, err := m.db.NewMerge().
+					Model(migration).
+					ModelTableExpr(m.table+" AS ?", bun.Ident("migration")).
+					Using("(?) AS ?", source, bun.Ident("data")).
+					On("? = ?", bun.Ident("migration.name"), bun.Ident("data.name")).
+					When("MATCHED THEN UPDATE SET ? = ?, ? = ?",
+						bun.Ident("group_id"), bun.Ident("data.group_id"), bun.Ident("migrated_at"), bun.Ident("data.migrated_at")).
+					When("NOT MATCHED THEN INSERT (?, ?, ?) VALUES (?, ?, ?)",
+						bun.Ident("name"), bun.Ident("group_id"), bun.Ident("migrated_at"),
+						bun.Ident("data.name"), bun.Ident("data.group_id"), bun.Ident("data.migrated_at")).
+					Exec(ctx)
+				if err != nil {
+					return err
+				}
+				return m.db.NewSelect().Model(migration).ColumnExpr("*").ModelTableExpr(m.table).
+					Where("? = ?", bun.Ident("name"), migration.Name).Scan(ctx)
+			}
 			source := MigrationSlice{*migration}
 			_, err := m.db.NewMerge().
 				Model(migration).
@@ -520,7 +548,7 @@ func (m *Migrator) MarkUnapplied(ctx context.Context, migration *Migration) erro
 	_, err := m.db.NewDelete().
 		Model(migration).
 		ModelTableExpr(m.table).
-		Where("id = ?", migration.ID).
+		Where("? = ?", bun.Ident("id"), migration.ID).
 		Exec(ctx)
 	return err
 }
@@ -607,7 +635,7 @@ func (m *Migrator) exec(
 
 type migrationLock struct {
 	ID        int64  `bun:",pk,autoincrement"`
-	TableName string `bun:",unique"`
+	TableName string `bun:",notnull,unique"`
 }
 
 // Lock acquires an advisory lock on the migration table to prevent concurrent migrations.

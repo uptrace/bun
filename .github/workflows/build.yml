@@ -156,6 +156,15 @@ jobs:
       - name: Install Db2 CLI driver
         uses: ./.github/actions/setup-db2-cli-driver
 
+      - name: Run Db2 shared suite
+        working-directory: internal/dbtest
+        env:
+          DB2: HOSTNAME=localhost;DATABASE=testdb;PORT=50000;UID=db2inst1;PWD=password
+          BUNDEBUG: "0"
+        run: |
+          go test -tags db2 -v -count=1 -timeout 20m -run '^(TestDB|TestORM|TestModelHook|TestQueryHook|TestSoftDelete|TestQuery|TestSelectQueryClone|TestAlterTable|TestMigrate|TestAutoMigrator_CreateSQLMigrations|TestAutoMigrator_Migrate|TestDatabaseInspector_Inspect|TestBunModelInspector_Inspect|TestDB2NativeSQL)$/^db2$' .
+          go test -tags db2 -v -count=1 -run '^TestDB2Config$' .
+
       - name: Run Db2 integration test
         working-directory: example/db2
         env:

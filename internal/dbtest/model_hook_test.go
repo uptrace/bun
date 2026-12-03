@@ -75,14 +75,14 @@ func testModelHook(t *testing.T, dbName string, db *bun.DB) {
 
 	{
 		hook := &ModelHookTest{ID: 1}
-		_, err := db.NewUpdate().Model(hook).Where("id = 1").Exec(ctx)
+		_, err := db.NewUpdate().Model(hook).Where("? = ?", bun.Ident("id"), 1).Exec(ctx)
 		require.NoError(t, err)
 		require.Equal(t, []string{"BeforeUpdate", "BeforeAppendModel", "AfterUpdate"}, events.Flush())
 	}
 
 	{
 		hook := &ModelHookTest{ID: 1}
-		_, err := db.NewDelete().Model(hook).Where("id = 1").Exec(ctx)
+		_, err := db.NewDelete().Model(hook).Where("? = ?", bun.Ident("id"), 1).Exec(ctx)
 		require.NoError(t, err)
 		require.Equal(t, []string{"BeforeDelete", "BeforeAppendModel", "AfterDelete"}, events.Flush())
 	}

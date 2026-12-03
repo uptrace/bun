@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 	"github.com/uptrace/bun/dialect/feature"
 )
 
@@ -64,7 +65,7 @@ func testSoftDeleteAPI(t *testing.T, db *bun.DB) {
 	require.Equal(t, int64(1), count)
 
 	// Soft delete.
-	_, err = db.NewDelete().Model(video1).Where("id = ?", video1.ID).Exec(ctx)
+	_, err = db.NewDelete().Model(video1).Where("? = ?", bun.Ident("id"), video1.ID).Exec(ctx)
 	require.NoError(t, err)
 
 	// Count visible videos.
@@ -80,7 +81,7 @@ func testSoftDeleteAPI(t *testing.T, db *bun.DB) {
 	// Undelete.
 	_, err = db.NewUpdate().
 		Model(video1).
-		Set("deleted_at = NULL").
+		Set("? = NULL", bun.Ident("deleted_at")).
 		WherePK().
 		WhereAllWithDeleted().
 		Exec(ctx)
@@ -92,7 +93,7 @@ func testSoftDeleteAPI(t *testing.T, db *bun.DB) {
 	require.Equal(t, int64(1), count)
 
 	// Force delete.
-	_, err = db.NewDelete().Model(video1).Where("id = ?", video1.ID).ForceDelete().Exec(ctx)
+	_, err = db.NewDelete().Model(video1).Where("? = ?", bun.Ident("id"), video1.ID).ForceDelete().Exec(ctx)
 	require.NoError(t, err)
 
 	// Count deleted.
@@ -115,11 +116,11 @@ func testSoftDeleteForce(t *testing.T, db *bun.DB) {
 	require.NoError(t, err)
 
 	// Force delete video1.
-	_, err = db.NewDelete().Model((*Video)(nil)).Where("name = ?", "video1").ForceDelete().Exec(ctx)
+	_, err = db.NewDelete().Model((*Video)(nil)).Where("? = ?", bun.Ident("name"), "video1").ForceDelete().Exec(ctx)
 	require.NoError(t, err)
 
 	// Soft delete video2.
-	_, err = db.NewDelete().Model((*Video)(nil)).Where("name = ?", "video2").Exec(ctx)
+	_, err = db.NewDelete().Model((*Video)(nil)).Where("? = ?", bun.Ident("name"), "video2").Exec(ctx)
 	require.NoError(t, err)
 
 	// Check one visible video.
@@ -164,12 +165,17 @@ func testSoftDeleteBulk(t *testing.T, db *bun.DB) {
 	require.NoError(t, err)
 
 	if db.Dialect().Features().Has(feature.CTE) {
-		_, err := db.NewUpdate().
-			Model(&videos).
-			Column("name").
-			Bulk().
-			Exec(ctx)
-		require.NoError(t, err)
+		t.Run("bulk update", func(t *testing.T) {
+			if db.Dialect().Name() == dialect.DB2 {
+				t.Skip("Db2 does not support Bulk's WITH ... UPDATE ... FROM syntax")
+			}
+			_, err := db.NewUpdate().
+				Model(&videos).
+				Column("name").
+				Bulk().
+				Exec(ctx)
+			require.NoError(t, err)
+		})
 	}
 
 	_, err = db.NewDelete().Model(&videos).WherePK().Exec(ctx)

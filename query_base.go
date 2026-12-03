@@ -1000,6 +1000,9 @@ func (q *whereBaseQuery) appendWhereSliceFields(
 	}
 
 	b = append(b, " IN ("...)
+	if len(fields) > 1 && gen.Dialect().Name() == dialect.DB2 {
+		b = append(b, "VALUES "...)
+	}
 
 	isTemplate := gen.IsNop()
 	slice := model.slice

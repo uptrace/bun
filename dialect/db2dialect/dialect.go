@@ -3,6 +3,7 @@ package db2dialect
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -82,6 +83,9 @@ func New(opts ...DialectOption) *Dialect {
 		feature.SelectExists |
 		feature.CompositeIn |
 		feature.OffsetFetch |
+		feature.InsertReturning |
+		feature.DefaultPlaceholder |
+		feature.Merge |
 		feature.Identity
 
 	for _, opt := range opts {
@@ -205,8 +209,7 @@ func (d *Dialect) Target() TargetPlatform {
 	return d.target
 }
 
-// DummyTable returns the system dummy table required by z/OS for SELECTs
-// without an application table.
+// DummyTable returns a system dummy table for SELECTs without an application table.
 func (d *Dialect) DummyTable() string {
 	return "SYSIBM.SYSDUMMY1"
 }
@@ -225,6 +228,9 @@ func (d *Dialect) CatalogSchema() string {
 
 func (d *Dialect) OnTable(table *schema.Table) {
 	for _, field := range table.FieldMap {
+		if strings.EqualFold(field.UserSQLType, sqltype.JSON) || strings.EqualFold(field.UserSQLType, "JSONB") {
+			field.UserSQLType = "CLOB"
+		}
 		if d.target == TargetZOS && (field.SQLDefault == "current_timestamp" || field.SQLDefault == "CURRENT_TIMESTAMP" || field.SQLDefault == "WITH DEFAULT") {
 			field.SQLDefault = ""
 		}
@@ -273,6 +279,32 @@ func (*Dialect) AppendBool(b []byte, v bool) []byte {
 		return append(b, '1')
 	}
 	return append(b, '0')
+}
+
+// maxHexConstantBytes keeps each X'...' constant under Db2's 32,672 hex digit limit.
+const maxHexConstantBytes = 16000
+
+func (*Dialect) AppendBytes(b, bs []byte) []byte {
+	if bs == nil {
+		return dialect.AppendNull(b)
+	}
+	if len(bs) <= maxHexConstantBytes {
+		return appendBlobConstant(b, bs)
+	}
+	b = append(b, '(')
+	for i := 0; i < len(bs); i += maxHexConstantBytes {
+		if i > 0 {
+			b = append(b, " || "...)
+		}
+		b = appendBlobConstant(b, bs[i:min(i+maxHexConstantBytes, len(bs))])
+	}
+	return append(b, ')')
+}
+
+func appendBlobConstant(b, bs []byte) []byte {
+	b = append(b, "BLOB(X'"...)
+	b = hex.AppendEncode(b, bs)
+	return append(b, "')"...)
 }
 
 var (
@@ -331,6 +363,8 @@ func fieldSQLType(field *schema.Field) string {
 	switch field.DiscoveredSQLType {
 	case sqltype.Boolean:
 		return sqltype.SmallInt
+	case sqltype.JSON, "JSONB":
+		return "CLOB"
 	default:
 		return field.DiscoveredSQLType
 	}
