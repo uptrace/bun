@@ -1,12 +1,35 @@
 package pgdriver
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestReadIntCol(t *testing.T) {
+	inputs := []string{
+		"0", "-0", "42", "-42", "000123",
+		"32767", "32768", "-32768", "-32769",
+		"2147483647", "2147483648", "-2147483648", "-2147483649",
+		"9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+		"12345678901234567890", "-", "+1", " 1", "1_000", "1.5",
+	}
+	for _, s := range inputs {
+		for _, bitSize := range []int{16, 32, 64} {
+			want, wantErr := strconv.ParseInt(s, 10, bitSize)
+			got, err := readIntCol(newReader(strings.NewReader(s), 64), len(s), bitSize)
+			if wantErr != nil {
+				require.EqualError(t, err, wantErr.Error(), s)
+				continue
+			}
+			require.NoError(t, err, s)
+			require.Equal(t, want, got, s)
+		}
+	}
+}
 
 func TestParseTimeUTC(t *testing.T) {
 	inputs := []string{

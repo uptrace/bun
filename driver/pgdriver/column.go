@@ -86,7 +86,36 @@ func readIntCol(rd *reader, n int, bitSize int) (any, error) {
 		return 0, err
 	}
 
+	if n, ok := parseInt(tmp, bitSize); ok {
+		return n, nil
+	}
 	return strconv.ParseInt(internal.String(tmp), 10, bitSize)
+}
+
+// parseInt parses a text-format integer of up to 19 digits and an optional "-"
+// that fits in bitSize bits. It returns false for any other value, which
+// readIntCol then parses with strconv.ParseInt.
+func parseInt(b []byte, bitSize int) (int64, bool) {
+	neg := len(b) > 1 && b[0] == '-'
+	if neg {
+		b = b[1:]
+	}
+	if len(b) == 0 || len(b) > 19 {
+		return 0, false
+	}
+	var n uint64 // 19 digits always fit in a uint64
+	for _, c := range b {
+		c -= '0'
+		if c > 9 {
+			return 0, false
+		}
+		n = n*10 + uint64(c)
+	}
+	limit := uint64(1) << (bitSize - 1)
+	if neg {
+		return -int64(n), n <= limit
+	}
+	return int64(n), n < limit
 }
 
 func readFloatCol(rd *reader, n int, bitSize int) (any, error) {
