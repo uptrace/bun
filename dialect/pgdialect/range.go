@@ -52,8 +52,9 @@ func NewEmptyRange[T any]() Range[T] {
 }
 
 func (r *Range[T]) IsZero() bool {
-	// NOTE: r.LowerBound represent
-	return r == nil || r.LowerBound == 0
+	// An unset bound also marks that side of the range as unbounded,
+	// so only a range with both bounds unset is zero.
+	return r == nil || (r.LowerBound == RangeBoundUnset && r.UpperBound == RangeBoundUnset)
 }
 
 func (r Range[T]) IsEmpty() bool {
