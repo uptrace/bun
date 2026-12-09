@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/schema"
 )
 
@@ -51,4 +52,38 @@ func TestRangeScanUnsupportedType(t *testing.T) {
 	require.NotPanics(t, func() {
 		require.Error(t, r.Scan("[1,5)"))
 	})
+}
+
+func TestRangeIsZero(t *testing.T) {
+	tests := []struct {
+		name string
+		r    Range[int64]
+		want bool
+	}{
+		{"zero value", Range[int64]{}, true},
+		{"bounded", NewRange[int64](1, 5), false},
+		{"empty", NewEmptyRange[int64](), false},
+		{"unbounded lower", Range[int64]{Upper: 5, UpperBound: RangeBoundExclusiveRight}, false},
+		{"unbounded upper", Range[int64]{Lower: 3, LowerBound: RangeBoundInclusiveLeft}, false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.Equal(t, test.want, test.r.IsZero())
+		})
+	}
+}
+
+func TestRangeUnboundedLowerNullZero(t *testing.T) {
+	type Model struct {
+		Value Range[int64] `bun:"type:int8range,nullzero"`
+	}
+
+	var r Range[int64]
+	require.NoError(t, r.Scan("(,5)"))
+
+	db := bun.NewDB(nil, New())
+	query, err := db.NewInsert().Model(&Model{Value: r}).AppendQuery(db.QueryGen(), nil)
+	require.NoError(t, err)
+	require.Equal(t, `INSERT INTO "models" ("value") VALUES ('(,5)')`, string(query))
 }
