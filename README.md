@@ -215,7 +215,7 @@ migrations.MustRegister(func(ctx context.Context, db *bun.DB) error {
 
 migrator := migrate.NewMigrator(db, migrations)
 err := migrator.Init(ctx)
-err = migrator.Up(ctx)
+_, err = migrator.Migrate(ctx)
 ```
 
 ## 📈 Monitoring & Observability
