@@ -15,7 +15,9 @@ func TestArrayParser(t *testing.T) {
 		{`{}`, []string{}},
 		{`{""}`, []string{""}},
 		{`{"\\"}`, []string{`\`}},
-		{`{"''"}`, []string{"'"}},
+		// PostgreSQL never doubles single quotes in array output.
+		{`{"''"}`, []string{"''"}},
+		{`{"a''b c"}`, []string{"a''b c"}},
 		{`{{"'\"{}"}}`, []string{`{"'\"{}"}`}},
 		{`{"'\"{}"}`, []string{`'"{}`}},
 
@@ -99,4 +101,50 @@ func TestArrayScanTextElementsWithBrackets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestArrayScanQuotedTextElements(t *testing.T) {
+	// PostgreSQL quotes these text elements because they contain a backslash,
+	// white space or a comma. They must be returned as stored.
+	tests := []struct {
+		s    string
+		want []string
+	}{
+		{`{"\\x41"}`, []string{`\x41`}},
+		{`{"\\x"}`, []string{`\x`}},
+		{`{"\\xzz"}`, []string{`\xzz`}},
+		{`{"\\x41 b"}`, []string{`\x41 b`}},
+		{`{"it''s me","a''b,c"}`, []string{"it''s me", "a''b,c"}},
+	}
+
+	type label string
+
+	for _, test := range tests {
+		t.Run(test.s, func(t *testing.T) {
+			var got []string
+			require.NoError(t, Array(&got).Scan([]byte(test.s)))
+			require.Equal(t, test.want, got)
+
+			var labels []label
+			require.NoError(t, Array(&labels).Scan([]byte(test.s)))
+			require.Len(t, labels, len(test.want))
+			for i, want := range test.want {
+				require.Equal(t, label(want), labels[i])
+			}
+
+			var ptrs []*string
+			require.NoError(t, Array(&ptrs).Scan([]byte(test.s)))
+			require.Len(t, ptrs, len(test.want))
+			for i, want := range test.want {
+				require.NotNil(t, ptrs[i])
+				require.Equal(t, want, *ptrs[i])
+			}
+		})
+	}
+}
+
+func TestArrayScanByteaElements(t *testing.T) {
+	var got [][]byte
+	require.NoError(t, Array(&got).Scan([]byte(`{"\\x6162","\\x"}`)))
+	require.Equal(t, [][]byte{[]byte("ab"), {}}, got)
 }
