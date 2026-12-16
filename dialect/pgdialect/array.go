@@ -457,8 +457,8 @@ func newCollectionScanner(typ reflect.Type, syntax collectionSyntax) schema.Scan
 
 		p := parse(b)
 
-		// The parser reports an unquoted NULL as an empty element, so it never
-		// reaches the element scanner as nil. UUID elements are handled
+		// The parser reports an unquoted NULL as an empty element, and IsNull
+		// tells it apart from a quoted empty string. UUID elements are handled
 		// explicitly here, with a scanner that parses the textual form only:
 		// array elements are always text, so scanUUID's binary path would
 		// otherwise accept any 16-character token as raw UUID bytes.
@@ -470,12 +470,36 @@ func newCollectionScanner(typ reflect.Type, syntax collectionSyntax) schema.Scan
 		for p.Next() {
 			elem := p.Elem()
 			elemValue := nextValue()
+			if p.IsNull() {
+				if err := scanNullElem(dest, elemValue, elemType, scanElem); err != nil {
+					return fmt.Errorf("scanElem failed: %w", err)
+				}
+				continue
+			}
 			if err := scanElem(elemValue, elem); err != nil {
 				return fmt.Errorf("scanElem failed: %w", err)
 			}
 		}
 		return p.Err()
 	}
+}
+
+// scanNullElem stores a NULL array element. A pointer element is left nil and
+// any other element is scanned from a nil source, which gives sql.Scanner
+// implementations such as sql.NullString the chance to record a NULL.
+func scanNullElem(
+	dest, elemValue reflect.Value, elemType reflect.Type, scanElem schema.ScannerFunc,
+) error {
+	if elemType.Kind() != reflect.Pointer {
+		return scanElem(elemValue, nil)
+	}
+	// For a slice the element function may return a freshly allocated
+	// pointer rather than the slice slot, so reset the slot itself.
+	if dest.Kind() == reflect.Slice {
+		elemValue = dest.Index(dest.Len() - 1)
+	}
+	elemValue.Set(reflect.Zero(elemType))
+	return nil
 }
 
 // scanUUIDArrayValues decodes a uuid[] value into a slice or fixed size array
