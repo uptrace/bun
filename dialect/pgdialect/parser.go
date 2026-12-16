@@ -24,15 +24,19 @@ func (p *pgparser) ReadLiteral(ch byte) []byte {
 	return lit
 }
 
+// ReadUnescapedSubstring reads a quoted string and returns its text as is.
+// It is used for hstore keys and values and for text array elements.
 func (p *pgparser) ReadUnescapedSubstring(ch byte) ([]byte, error) {
 	return p.readSubstring(ch, false)
 }
 
+// ReadSubstring reads a quoted array element. An element that starts with \x
+// is decoded as bytea hex output.
 func (p *pgparser) ReadSubstring(ch byte) ([]byte, error) {
 	return p.readSubstring(ch, true)
 }
 
-func (p *pgparser) readSubstring(ch byte, escaped bool) ([]byte, error) {
+func (p *pgparser) readSubstring(ch byte, decodeHex bool) ([]byte, error) {
 	ch, err := p.ReadByte()
 	if err != nil {
 		return nil, err
@@ -65,22 +69,14 @@ func (p *pgparser) readSubstring(ch byte, escaped bool) ([]byte, error) {
 			continue
 		}
 
-		if escaped && ch == '\'' && next == '\'' {
-			p.buf = append(p.buf, next)
-			ch, err = p.ReadByte()
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-
 		p.buf = append(p.buf, ch)
 		ch = next
 	}
 
-	// Only array elements can be bytea. hstore keys and values are always
-	// text, so a leading \x there is part of the string.
-	if escaped && bytes.HasPrefix(p.buf, []byte("\\x")) && len(p.buf)%2 == 0 {
+	// Only array elements can be bytea. hstore keys and values and text
+	// array elements are always text, so a leading \x there is part of the
+	// string.
+	if decodeHex && bytes.HasPrefix(p.buf, []byte("\\x")) && len(p.buf)%2 == 0 {
 		data := p.buf[2:]
 		buf := make([]byte, hex.DecodedLen(len(data)))
 		n, err := hex.Decode(buf, data)

@@ -97,7 +97,13 @@ func (p *arrayParser) readNext() error {
 			return io.EOF
 		}
 	case '"':
-		b, err := p.p.ReadSubstring(ch)
+		var b []byte
+		var err error
+		if p.textElems {
+			b, err = p.p.ReadUnescapedSubstring(ch)
+		} else {
+			b, err = p.p.ReadSubstring(ch)
+		}
 		if err != nil {
 			return err
 		}
