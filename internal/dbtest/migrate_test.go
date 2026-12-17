@@ -511,6 +511,7 @@ func TestAutoMigrator_Migrate(t *testing.T) {
 		{testCreateDropTable},
 		{testAlterForeignKeys},
 		{testChangeColumnType_AutoCast},
+		{testChangeColumnType_AutoIncrementWithRows},
 		{testIdentity},
 		{testAddDropColumn},
 		{testUnique},
@@ -832,6 +833,39 @@ func testChangeColumnType_AutoCast(t *testing.T, db *bun.DB) {
 	// Assert
 	state := inspect(ctx)
 	cmpTables(t, db.Dialect().(sqlschema.InspectorDialect), wantTables, state.GetTables())
+}
+
+// testChangeColumnType_AutoIncrementWithRows checks that a column of a populated table
+// can be made autoincremented and that the new sequence continues after the existing values.
+func testChangeColumnType_AutoIncrementWithRows(t *testing.T, db *bun.DB) {
+	type TableBefore struct {
+		bun.BaseModel `bun:"table:serial_with_rows"`
+
+		ID   int64 `bun:",pk"`
+		Name string
+	}
+
+	type TableAfter struct {
+		bun.BaseModel `bun:"table:serial_with_rows"`
+
+		ID   int64 `bun:",pk,autoincrement"`
+		Name string
+	}
+
+	ctx := context.Background()
+	mustResetModel(t, ctx, db, (*TableBefore)(nil))
+	_, err := db.NewInsert().Model(&TableBefore{ID: 10, Name: "a"}).Exec(ctx)
+	require.NoError(t, err)
+	m := newAutoMigratorOrSkip(t, db, migrate.WithModel((*TableAfter)(nil)))
+
+	// Act
+	runMigrations(t, m)
+
+	// Assert
+	row := &TableAfter{Name: "b"}
+	_, err = db.NewInsert().Model(row).Exec(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 11, row.ID)
 }
 
 func testIdentity(t *testing.T, db *bun.DB) {

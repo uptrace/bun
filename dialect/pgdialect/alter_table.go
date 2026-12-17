@@ -62,6 +62,9 @@ func (m *migrator) AppendSQL(b []byte, operation any) (_ []byte, err error) {
 		// https://gist.github.com/oleglomako/185df689706c5499612a0d54d3ffe856
 		if !change.From.GetIsAutoIncrement() && change.To.GetIsAutoIncrement() {
 			change.To, b, err = m.createDefaultSequence(gen, b, change)
+			if err != nil {
+				return nil, fmt.Errorf("append sql: %w", err)
+			}
 		}
 		b, err = m.changeColumnType(gen, appendAlterTable(b, change.TableName), change)
 	case *migrate.AddForeignKeyOp:
@@ -199,7 +202,7 @@ func (m *migrator) addForeignKey(gen schema.QueryGen, b []byte, add *migrate.Add
 func (m *migrator) createDefaultSequence(_ schema.QueryGen, b []byte, op *migrate.ChangeColumnTypeOp) (_ sqlschema.Column, _ []byte, err error) {
 	var last int
 	if err = m.db.NewSelect().Table(op.TableName).
-		ColumnExpr("MAX(?)", op.Column).Scan(context.TODO(), &last); err != nil {
+		ColumnExpr("COALESCE(MAX(?), 0)", bun.Ident(op.Column)).Scan(context.TODO(), &last); err != nil {
 		return nil, b, err
 	}
 	seq := op.TableName + "_" + op.Column + "_seq"
