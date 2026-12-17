@@ -260,6 +260,16 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		}
 	}
 
+	// The nextval() default of a SERIAL column is not reported by the inspector,
+	// so it must be dropped explicitly when the column stops being SERIAL.
+	// PostgreSQL won't add an identity to a column that still has a default.
+	var droppedDefault bool
+	if got.GetIsAutoIncrement() && !want.GetIsAutoIncrement() {
+		appendAlterColumn()
+		b = append(b, " DROP DEFAULT"...)
+		droppedDefault = true
+	}
+
 	if want.GetIsIdentity() != got.GetIsIdentity() {
 		appendAlterColumn()
 		if !want.GetIsIdentity() {
@@ -270,7 +280,7 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		}
 	}
 
-	if want.GetDefaultValue() != got.GetDefaultValue() {
+	if want.GetDefaultValue() != got.GetDefaultValue() && !(droppedDefault && want.GetDefaultValue() == "") {
 		appendAlterColumn()
 		if want.GetDefaultValue() == "" {
 			b = append(b, " DROP DEFAULT"...)
