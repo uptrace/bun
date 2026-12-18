@@ -1,1 +1,1 @@
-ALTER TABLE "hobbies"."movies" ADD COLUMN "language" varchar(20) DEFAULT 'en-GB' 
+ALTER TABLE "hobbies"."movies" ADD COLUMN "language" varchar(20) NOT NULL DEFAULT 'en-GB' 

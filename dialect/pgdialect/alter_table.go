@@ -107,6 +107,12 @@ func (m *migrator) addColumn(gen schema.QueryGen, b []byte, add *migrate.AddColu
 		return nil, err
 	}
 
+	// A column added as NOT NULL has to say so: PostgreSQL creates it nullable otherwise, and
+	// the rows written afterwards that the constraint would have rejected are accepted.
+	if !add.Column.GetIsNullable() {
+		b = append(b, " NOT NULL"...)
+	}
+
 	if add.Column.GetDefaultValue() != "" {
 		b = append(b, " DEFAULT "...)
 		b = append(b, add.Column.GetDefaultValue()...)
