@@ -249,6 +249,13 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		}
 	}
 
+	// Identity must be dropped before the column can be made nullable:
+	// PG rejects DROP NOT NULL on an identity column.
+	if got.GetIsIdentity() && !want.GetIsIdentity() {
+		appendAlterColumn()
+		b = append(b, " DROP IDENTITY"...)
+	}
+
 	// Column must be declared NOT NULL before identity can be added.
 	// Although PG can resolve the order of operations itself, we make this explicit in the query.
 	if want.GetIsNullable() != got.GetIsNullable() {
@@ -260,14 +267,10 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		}
 	}
 
-	if want.GetIsIdentity() != got.GetIsIdentity() {
+	if want.GetIsIdentity() && !got.GetIsIdentity() {
 		appendAlterColumn()
-		if !want.GetIsIdentity() {
-			b = append(b, " DROP IDENTITY"...)
-		} else {
-			b = append(b, " ADD"...)
-			b = appendGeneratedAsIdentity(b)
-		}
+		b = append(b, " ADD"...)
+		b = appendGeneratedAsIdentity(b)
 	}
 
 	if want.GetDefaultValue() != got.GetDefaultValue() {
