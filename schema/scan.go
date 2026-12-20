@@ -561,6 +561,10 @@ func scanInterface(dest reflect.Value, src any) error {
 		if src == nil {
 			return nil
 		}
+		// The driver can reuse its byte buffer on the next scan.
+		if b, ok := src.([]byte); ok {
+			src = bytes.Clone(b)
+		}
 		dest.Set(reflect.ValueOf(src))
 		return nil
 	}
