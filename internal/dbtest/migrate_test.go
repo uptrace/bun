@@ -512,6 +512,9 @@ func TestAutoMigrator_Migrate(t *testing.T) {
 		{testAlterForeignKeys},
 		{testChangeColumnType_AutoCast},
 		{testIdentity},
+		{testSerialToIdentity},
+		{testSerialToIdentity_WithRows},
+		{testDropAutoIncrement},
 		{testAddDropColumn},
 		{testUnique},
 		{testUniqueRenamedTable},
@@ -877,6 +880,121 @@ func testIdentity(t *testing.T, db *bun.DB) {
 	// Assert
 	state := inspect(ctx)
 	cmpTables(t, db.Dialect().(sqlschema.InspectorDialect), wantTables, state.GetTables())
+}
+
+func testSerialToIdentity(t *testing.T, db *bun.DB) {
+	type TableBefore struct {
+		bun.BaseModel `bun:"table:serial_to_identity"`
+		ID            int64 `bun:",pk,autoincrement"`
+		Name          string
+	}
+
+	type TableAfter struct {
+		bun.BaseModel `bun:"table:serial_to_identity"`
+		ID            int64 `bun:",pk,nullzero,identity"`
+		Name          string
+	}
+
+	ctx := context.Background()
+	inspect := inspectDbOrSkip(t, db)
+	mustResetModel(t, ctx, db, (*TableBefore)(nil))
+	m := newAutoMigratorOrSkip(t, db, migrate.WithModel((*TableAfter)(nil)))
+
+	// Act
+	runMigrations(t, m)
+
+	// Assert
+	cmpTables(t, db.Dialect().(sqlschema.InspectorDialect), []sqlschema.Table{
+		&sqlschema.BaseTable{
+			Schema: db.Dialect().DefaultSchema(),
+			Name:   "serial_to_identity",
+			Columns: []sqlschema.Column{
+				&sqlschema.BaseColumn{
+					Name:       "id",
+					SQLType:    sqltype.BigInt,
+					IsIdentity: true,
+				},
+				&sqlschema.BaseColumn{
+					Name:       "name",
+					SQLType:    sqltype.VarChar,
+					IsNullable: true,
+				},
+			},
+			PrimaryKey: &sqlschema.PrimaryKey{Columns: sqlschema.NewColumns("id")},
+		},
+	}, inspect(ctx).GetTables())
+
+	row := &TableAfter{Name: "a"}
+	_, err := db.NewInsert().Model(row).Exec(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), row.ID)
+}
+
+// testSerialToIdentity_WithRows checks that the identity sequence continues after the existing values.
+func testSerialToIdentity_WithRows(t *testing.T, db *bun.DB) {
+	type Item struct {
+		bun.BaseModel `bun:"table:serial_with_rows"`
+		ID            int64 `bun:",pk,autoincrement"`
+		Name          string
+	}
+
+	ctx := context.Background()
+	inspectDbOrSkip(t, db)
+	mustResetModel(t, ctx, db, (*Item)(nil))
+	_, err := db.NewInsert().Model(&[]Item{{Name: "a"}, {Name: "b"}}).Exec(ctx)
+	require.NoError(t, err)
+
+	m, err := sqlschema.NewMigrator(db, db.Dialect().DefaultSchema())
+	require.NoError(t, err)
+
+	// Act
+	b, err := m.AppendSQL(nil, &migrate.ChangeColumnTypeOp{
+		TableName: "serial_with_rows",
+		Column:    "id",
+		From:      &sqlschema.BaseColumn{Name: "id", SQLType: sqltype.BigInt, IsAutoIncrement: true},
+		To:        &sqlschema.BaseColumn{Name: "id", SQLType: sqltype.BigInt, IsIdentity: true},
+	})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(b))
+	require.NoError(t, err)
+
+	// Assert
+	row := &Item{Name: "c"}
+	_, err = db.NewInsert().Model(row).Exec(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), row.ID)
+}
+
+func testDropAutoIncrement(t *testing.T, db *bun.DB) {
+	type TableBefore struct {
+		bun.BaseModel `bun:"table:drop_autoincrement"`
+		ID            int64 `bun:",pk,autoincrement"`
+	}
+
+	type TableAfter struct {
+		bun.BaseModel `bun:"table:drop_autoincrement"`
+		ID            int64 `bun:",pk"`
+	}
+
+	ctx := context.Background()
+	inspect := inspectDbOrSkip(t, db)
+	mustResetModel(t, ctx, db, (*TableBefore)(nil))
+	m := newAutoMigratorOrSkip(t, db, migrate.WithModel((*TableAfter)(nil)))
+
+	// Act
+	runMigrations(t, m)
+
+	// Assert
+	cmpTables(t, db.Dialect().(sqlschema.InspectorDialect), []sqlschema.Table{
+		&sqlschema.BaseTable{
+			Schema: db.Dialect().DefaultSchema(),
+			Name:   "drop_autoincrement",
+			Columns: []sqlschema.Column{
+				&sqlschema.BaseColumn{Name: "id", SQLType: sqltype.BigInt},
+			},
+			PrimaryKey: &sqlschema.PrimaryKey{Columns: sqlschema.NewColumns("id")},
+		},
+	}, inspect(ctx).GetTables())
 }
 
 func testAddDropColumn(t *testing.T, db *bun.DB) {

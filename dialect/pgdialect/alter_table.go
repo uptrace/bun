@@ -64,6 +64,9 @@ func (m *migrator) AppendSQL(b []byte, operation any) (_ []byte, err error) {
 			change.To, b, err = m.createDefaultSequence(gen, b, change)
 		}
 		b, err = m.changeColumnType(gen, appendAlterTable(b, change.TableName), change)
+		if err == nil && change.From.GetIsAutoIncrement() && !change.To.GetIsAutoIncrement() {
+			b = m.dropDefaultSequence(gen, b, change)
+		}
 	case *migrate.AddForeignKeyOp:
 		b, err = m.addForeignKey(gen, appendAlterTable(b, change.TableName()), change)
 	case *migrate.DropForeignKeyOp:
@@ -226,6 +229,22 @@ func (m *migrator) createDefaultSequence(_ schema.QueryGen, b []byte, op *migrat
 	}, b, nil
 }
 
+// dropDefaultSequence drops the SEQUENCE which backed a serial column.
+// It must come after the column default is dropped, because the default depends on it.
+func (m *migrator) dropDefaultSequence(gen schema.QueryGen, b []byte, op *migrate.ChangeColumnTypeOp) []byte {
+	b = append(b, ";\nDROP SEQUENCE "...)
+	return m.appendFQN(gen, b, op.TableName+"_"+op.Column+"_seq")
+}
+
+// maxColumnValue returns the largest value in an integer column or 0 if the table is empty.
+func (m *migrator) maxColumnValue(tableName, column string) (last int64, err error) {
+	err = m.db.NewSelect().
+		TableExpr("?.?", bun.Ident(m.schemaName), bun.Ident(tableName)).
+		ColumnExpr("COALESCE(MAX(?), 0)", bun.Ident(column)).
+		Scan(context.TODO(), &last)
+	return last, err
+}
+
 func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migrate.ChangeColumnTypeOp) (_ []byte, err error) {
 	// alterColumn never re-assigns err, so there is no need to check for err != nil after calling it
 	var i int
@@ -260,6 +279,9 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		}
 	}
 
+	// The inspector does not report nextval() as the default of a serial column.
+	dropSerial := got.GetIsAutoIncrement() && !want.GetIsAutoIncrement()
+
 	if want.GetIsIdentity() != got.GetIsIdentity() {
 		appendAlterColumn()
 		if !want.GetIsIdentity() {
@@ -267,10 +289,21 @@ func (m *migrator) changeColumnType(gen schema.QueryGen, b []byte, colDef *migra
 		} else {
 			b = append(b, " ADD"...)
 			b = appendGeneratedAsIdentity(b)
+
+			// Identity gets a new sequence, which should continue after the existing serial values.
+			if dropSerial {
+				last, err := m.maxColumnValue(colDef.TableName, colDef.Column)
+				if err != nil {
+					return nil, err
+				}
+				if last > 0 {
+					b = append(b, fmt.Sprintf(" (START WITH %d)", last+1)...)
+				}
+			}
 		}
 	}
 
-	if want.GetDefaultValue() != got.GetDefaultValue() {
+	if dropSerial || want.GetDefaultValue() != got.GetDefaultValue() {
 		appendAlterColumn()
 		if want.GetDefaultValue() == "" {
 			b = append(b, " DROP DEFAULT"...)
