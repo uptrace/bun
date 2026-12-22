@@ -508,6 +508,7 @@ func TestAutoMigrator_Migrate(t *testing.T) {
 	}{
 		{testRenameTable},
 		{testRenamedColumns},
+		{testRenamedColumnNoPrimaryKey},
 		{testCreateDropTable},
 		{testAlterForeignKeys},
 		{testChangeColumnType_AutoCast},
@@ -727,6 +728,34 @@ func testRenamedColumns(t *testing.T, db *bun.DB) {
 	checkHasColumn(t, renamed, "count")
 	checkHasColumn(t, model2, "second_column")
 	checkHasColumn(t, model2, "do_not_rename")
+}
+
+func testRenamedColumnNoPrimaryKey(t *testing.T, db *bun.DB) {
+	type Before struct {
+		bun.BaseModel `bun:"table:event_logs"`
+		OldLabel      string `bun:",notnull"`
+	}
+
+	type After struct {
+		bun.BaseModel `bun:"table:event_logs"`
+		NewLabel      string `bun:",notnull"`
+	}
+
+	// Arrange
+	ctx := context.Background()
+	inspect := inspectDbOrSkip(t, db)
+	mustResetModel(t, ctx, db, (*Before)(nil))
+	m := newAutoMigratorOrSkip(t, db, migrate.WithModel((*After)(nil)))
+
+	// Act
+	runMigrations(t, m)
+
+	// Assert
+	state := inspect(ctx)
+	tables := state.GetTables()
+	require.Len(t, tables, 1)
+	require.Len(t, tables[0].GetColumns(), 1)
+	checkHasColumn(t, tables[0], "new_label")
 }
 
 func checkHasColumn(t *testing.T, table sqlschema.Table, name string) {

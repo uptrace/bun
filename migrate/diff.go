@@ -150,7 +150,9 @@ ChangeRename:
 			currentColumns.Delete(cName) // no need to check this column again
 
 			// Update primary key definition to avoid superficially recreating the constraint.
-			current.GetPrimaryKey().Columns.Replace(cName, tName)
+			if pk := current.GetPrimaryKey(); pk != nil {
+				pk.Columns.Replace(cName, tName)
+			}
 
 			continue ChangeRename
 		}
