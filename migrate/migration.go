@@ -80,15 +80,21 @@ func newSQLMigrationFunc(fsys fs.FS, name string) internalMigrationFunc {
 		}
 
 		var reader io.Reader = bytes.NewReader(contents)
+		size := len(contents)
 		if migrator.templateData != nil {
 			buf, err := renderTemplate(contents, migrator.templateData)
 			if err != nil {
 				return err
 			}
 			reader = buf
+			size = buf.Len()
 		}
 
 		scanner := bufio.NewScanner(reader)
+		// The whole file is already in memory, and a single line can be as
+		// long as the file itself (for example a generated INSERT), so the
+		// default 64KiB token limit must not reject it.
+		scanner.Buffer(make([]byte, 0, 4096), max(size+1, 64*1024))
 		var queries []string
 
 		var query []byte
