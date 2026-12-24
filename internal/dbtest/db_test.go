@@ -293,6 +293,7 @@ func TestDB(t *testing.T) {
 		{testPointers},
 		{testExists},
 		{testUnion},
+		{testUnionCount},
 		{testRecursiveCTEUnion},
 		{testScanTimeIntoString},
 		{testModelNonPointer},
@@ -1440,6 +1441,28 @@ func testUnion(t *testing.T, db *bun.DB) {
 	require.NoError(t, query.Scan(ctx, &got))
 	require.Len(t, got, 3)
 	require.Equal(t, []int{1, 2, 3}, got)
+}
+
+func testUnionCount(t *testing.T, db *bun.DB) {
+	if !db.Dialect().Features().Has(feature.CTE) {
+		t.Skip()
+		return
+	}
+
+	num := func(n int) *bun.SelectQuery {
+		return db.NewSelect().ColumnExpr("? AS n", n)
+	}
+
+	count, err := num(1).UnionAll(num(2)).UnionAll(num(2)).Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), count)
+
+	// Queries with several columns.
+	count, err = num(1).ColumnExpr("2 AS m").
+		Union(num(1).ColumnExpr("2 AS m")).
+		Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), count)
 }
 
 func testScanTimeIntoString(t *testing.T, db *bun.DB) {

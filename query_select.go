@@ -586,7 +586,7 @@ func (q *SelectQuery) appendQuery(
 
 	gen = formatterWithModel(gen, q)
 
-	cteCount := count && (len(q.group) > 0 || q.distinctOn != nil)
+	cteCount := count && (len(q.group) > 0 || q.distinctOn != nil || len(q.union) > 0)
 	if cteCount {
 		b = append(b, "WITH _count_wrapper AS ("...)
 	}
