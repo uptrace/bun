@@ -507,7 +507,7 @@ func PtrScanner(fn ScannerFunc) ScannerFunc {
 			}
 
 			if !dest.IsNil() {
-				dest.Set(reflect.New(dest.Type().Elem()))
+				dest.SetZero()
 			}
 			return nil
 		}

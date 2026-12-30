@@ -273,6 +273,7 @@ func TestDB(t *testing.T) {
 		{testJSONSpecialChars},
 		{testSelectRawMessage},
 		{testScanNullVar},
+		{testScanNullIntoNonNilPointer},
 		{testScanSingleRow},
 		{testScanSingleRowByRow},
 		{testScanRows},
@@ -659,6 +660,38 @@ func testScanNullVar(t *testing.T, db *bun.DB) {
 	err := db.NewSelect().ColumnExpr("NULL").Scan(ctx, &num)
 	require.NoError(t, err)
 	require.Zero(t, num)
+}
+
+func testScanNullIntoNonNilPointer(t *testing.T, db *bun.DB) {
+	type Model struct {
+		Str  *string
+		Num  *int64
+		Time *time.Time
+	}
+
+	str, num, tm := "hello", int64(42), time.Unix(0, 0)
+	q := db.NewSelect().ColumnExpr("NULL AS str, NULL AS num, NULL AS time")
+
+	model := Model{Str: &str, Num: &num, Time: &tm}
+	require.NoError(t, q.Scan(ctx, &model))
+	require.Equal(t, Model{}, model)
+
+	// Elements of a non-empty slice are reused.
+	models := []Model{{Str: &str, Num: &num, Time: &tm}}
+	require.NoError(t, q.Scan(ctx, &models))
+	require.Equal(t, []Model{{}}, models)
+
+	ptr := &str
+	require.NoError(t, db.NewSelect().ColumnExpr("NULL").Scan(ctx, &ptr))
+	require.Nil(t, ptr)
+
+	// Every element must be nil, however the slice grows.
+	var ptrs []*string
+	err := db.NewRaw("SELECT NULL UNION ALL SELECT NULL UNION ALL SELECT NULL UNION ALL SELECT NULL").Scan(ctx, &ptrs)
+	require.NoError(t, err)
+	require.Equal(t, make([]*string, 4), ptrs)
+
+	require.Equal(t, "hello", str)
 }
 
 func testScanSingleRow(t *testing.T, db *bun.DB) {

@@ -28,9 +28,8 @@ func MakeSliceNextElemFunc(v reflect.Value) func() reflect.Value {
 				return elem
 			}
 
-			elem := reflect.New(elemType)
-			v.Set(reflect.Append(v, elem))
-			return elem
+			v.Set(reflect.Append(v, reflect.New(elemType)))
+			return v.Index(v.Len() - 1)
 		}
 	}
 

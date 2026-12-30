@@ -83,10 +83,9 @@ func TestGo127StdUUID(t *testing.T) {
 		require.NotNil(t, dest)
 		require.Equal(t, u, *dest)
 
-		// NULL resets an allocated pointer to the nil UUID
+		// NULL resets an allocated pointer to nil
 		require.NoError(t, scanner(reflect.ValueOf(&dest).Elem(), nil))
-		require.NotNil(t, dest)
-		require.Equal(t, uuid.UUID{}, *dest)
+		require.Nil(t, dest)
 
 		// NULL on a nil pointer keeps it nil
 		var nilDest *uuid.UUID
