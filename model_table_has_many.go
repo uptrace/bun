@@ -144,33 +144,56 @@ func baseValues(model TableModel, fields []*schema.Field) map[internal.MapKey][]
 	fieldIndex := model.Relation().Field.Index
 	m := make(map[internal.MapKey][]reflect.Value)
 	key := make([]any, 0, len(fields))
-	seen := make(map[baseValueKey]struct{})
+	seen := make(baseValueIndex)
 	walk(model.rootValue(), model.parentIndex(), func(v reflect.Value) {
 		dest := v.FieldByIndex(fieldIndex)
 		key = modelKey(key[:0], v, fields)
 		mapKey := internal.NewMapKey(key)
-		// The same struct can be reachable more than once, for example when several
-		// base models share a pointer to it. Joined models are appended to the
-		// destination field, so collecting it twice for the same key would
-		// duplicate them.
-		if dest.CanAddr() {
-			seenKey := baseValueKey{mapKey: mapKey, dest: dest.Addr().Interface()}
-			if _, ok := seen[seenKey]; ok {
-				return
-			}
-			seen[seenKey] = struct{}{}
+		dests := m[mapKey]
+		if seen.duplicate(mapKey, dests, dest) {
+			return
 		}
-		m[mapKey] = append(m[mapKey], dest)
+		m[mapKey] = append(dests, dest)
 	})
 	return m
 }
 
-// baseValueKey identifies a destination field already collected for a base model
-// key. Models that share a destination field but not the key still need their own
-// entry, so both parts are required.
-type baseValueKey struct {
-	mapKey internal.MapKey
-	dest   any
+// A shared destination must receive joined rows only once per base key.
+// Different keys can still refer to the same destination.
+type baseValueIndex map[internal.MapKey]map[any]struct{}
+
+func (idx baseValueIndex) duplicate(key internal.MapKey, dests []reflect.Value, dest reflect.Value) bool {
+	if len(dests) == 0 || !dest.CanAddr() {
+		return false
+	}
+
+	// Check small groups directly, but bound the scan when many parents
+	// share a key. Only those large groups need an address index.
+	addr := dest.Addr().Interface()
+	if len(dests) <= 4 {
+		for _, prev := range dests {
+			if prev.CanAddr() && prev.Addr().Interface() == addr {
+				return true
+			}
+		}
+		return false
+	}
+
+	addrs := idx[key]
+	if addrs == nil {
+		addrs = make(map[any]struct{}, len(dests))
+		for _, prev := range dests {
+			if prev.CanAddr() {
+				addrs[prev.Addr().Interface()] = struct{}{}
+			}
+		}
+		idx[key] = addrs
+	}
+	if _, ok := addrs[addr]; ok {
+		return true
+	}
+	addrs[addr] = struct{}{}
+	return false
 }
 
 func modelKey(key []any, strct reflect.Value, fields []*schema.Field) []any {
@@ -200,6 +223,8 @@ func indirectAsKey(field reflect.Value) any {
 				return v
 			}
 		}
+	} else if field.Kind() != reflect.Pointer {
+		return i
 	}
 
 	return reflect.Indirect(field).Interface()
