@@ -11,7 +11,13 @@ import (
 	"github.com/uptrace/bun/schema"
 )
 
-// DeleteQuery builds SQL DELETE statements.
+// DeleteQuery builds SQL DELETE statements. For models with a soft_delete
+// field, it builds an UPDATE that sets the deletion timestamp instead, unless
+// ForceDelete is used.
+// To build a physical DELETE restricted to a particular row, for example:
+//
+//	q := db.NewDelete().Table("widgets").Where("id = ?", 7)
+//	sql := q.String() // generates SQL without executing the query
 type DeleteQuery struct {
 	whereBaseQuery
 	orderLimitOffsetQuery
@@ -34,16 +40,20 @@ func NewDeleteQuery(db *DB) *DeleteQuery {
 	return q
 }
 
+// Conn sets the database connection used to execute the query.
 func (q *DeleteQuery) Conn(db IConn) *DeleteQuery {
 	q.setConn(db)
 	return q
 }
 
+// Model sets the model that provides the table and, with WherePK, the key values.
 func (q *DeleteQuery) Model(model any) *DeleteQuery {
 	q.setModel(model)
 	return q
 }
 
+// Err records an error on the query if it does not already have one.
+// Subsequent query generation and execution return that error.
 func (q *DeleteQuery) Err(err error) *DeleteQuery {
 	q.setErr(err)
 	return q
@@ -59,21 +69,27 @@ func (q *DeleteQuery) Apply(fns ...func(*DeleteQuery) *DeleteQuery) *DeleteQuery
 	return q
 }
 
+// With adds a named common table expression (CTE) to the query.
 func (q *DeleteQuery) With(name string, query Query) *DeleteQuery {
 	q.addWith(NewWithQuery(name, query))
 	return q
 }
 
+// WithRecursive adds a named recursive common table expression.
 func (q *DeleteQuery) WithRecursive(name string, query Query) *DeleteQuery {
 	q.addWith(NewWithQuery(name, query).Recursive())
 	return q
 }
 
+// WithQuery adds a pre-configured common table expression.
 func (q *DeleteQuery) WithQuery(query *WithQuery) *DeleteQuery {
 	q.addWith(query)
 	return q
 }
 
+// Table adds tables to the query. Without a model or model table expression,
+// the first table is the DELETE target. Additional tables are rendered
+// in the USING clause of a physical DELETE.
 func (q *DeleteQuery) Table(tables ...string) *DeleteQuery {
 	for _, table := range tables {
 		q.addTable(schema.UnsafeIdent(table))
@@ -81,11 +97,13 @@ func (q *DeleteQuery) Table(tables ...string) *DeleteQuery {
 	return q
 }
 
+// TableExpr adds a table expression with optional arguments.
 func (q *DeleteQuery) TableExpr(query string, args ...any) *DeleteQuery {
 	q.addTable(schema.SafeQuery(query, args))
 	return q
 }
 
+// ModelTableExpr overrides the table name derived from the model.
 func (q *DeleteQuery) ModelTableExpr(query string, args ...any) *DeleteQuery {
 	q.modelTableName = schema.SafeQuery(query, args)
 	return q
@@ -93,21 +111,28 @@ func (q *DeleteQuery) ModelTableExpr(query string, args ...any) *DeleteQuery {
 
 //------------------------------------------------------------------------------
 
+// WherePK adds conditions using the model's primary key values. If cols are
+// provided, those model columns are used in place of the primary key.
+// WherePK requires a struct or slice model and can only be called once.
 func (q *DeleteQuery) WherePK(cols ...string) *DeleteQuery {
 	q.addWhereCols(cols)
 	return q
 }
 
+// Where adds a WHERE condition combined with AND.
 func (q *DeleteQuery) Where(query string, args ...any) *DeleteQuery {
 	q.addWhere(schema.SafeQueryWithSep(query, args, " AND "))
 	return q
 }
 
+// WhereOr adds a WHERE condition combined with OR.
 func (q *DeleteQuery) WhereOr(query string, args ...any) *DeleteQuery {
 	q.addWhere(schema.SafeQueryWithSep(query, args, " OR "))
 	return q
 }
 
+// WhereGroup groups the WHERE conditions added by fn and joins that group
+// to the preceding conditions using sep (such as " AND " or " OR ").
 func (q *DeleteQuery) WhereGroup(sep string, fn func(*DeleteQuery) *DeleteQuery) *DeleteQuery {
 	saved, savedHasOr := q.where, q.whereHasOr
 	q.where, q.whereHasOr = nil, false
@@ -122,16 +147,22 @@ func (q *DeleteQuery) WhereGroup(sep string, fn func(*DeleteQuery) *DeleteQuery)
 	return q
 }
 
+// WhereDeleted restricts the query to soft-deleted rows.
+// The model must have a soft_delete field.
 func (q *DeleteQuery) WhereDeleted() *DeleteQuery {
 	q.whereDeleted()
 	return q
 }
 
+// WhereAllWithDeleted includes both deleted and non-deleted rows in the
+// query's soft-delete filter. It does not itself force a physical DELETE.
 func (q *DeleteQuery) WhereAllWithDeleted() *DeleteQuery {
 	q.whereAllWithDeleted()
 	return q
 }
 
+// Order adds ORDER BY columns if the dialect supports DELETE ordering.
+// ORDER BY is not supported with multiple DELETE tables.
 func (q *DeleteQuery) Order(orders ...string) *DeleteQuery {
 	if !q.hasFeature(feature.DeleteOrderLimit) {
 		q.setErr(feature.NewNotSupportError(feature.DeleteOrderLimit))
@@ -141,6 +172,8 @@ func (q *DeleteQuery) Order(orders ...string) *DeleteQuery {
 	return q
 }
 
+// OrderExpr adds an ORDER BY expression with arguments if the dialect
+// supports DELETE ordering.
 func (q *DeleteQuery) OrderExpr(query string, args ...any) *DeleteQuery {
 	if !q.hasFeature(feature.DeleteOrderLimit) {
 		q.setErr(feature.NewNotSupportError(feature.DeleteOrderLimit))
@@ -150,12 +183,17 @@ func (q *DeleteQuery) OrderExpr(query string, args ...any) *DeleteQuery {
 	return q
 }
 
+// ForceDelete builds a physical DELETE even for a model with a soft_delete
+// field. Use WhereDeleted as well to restrict that DELETE to previously
+// soft-deleted rows.
 func (q *DeleteQuery) ForceDelete() *DeleteQuery {
 	q.flags = q.flags.Set(forceDeleteFlag)
 	return q
 }
 
 // ------------------------------------------------------------------------------
+// Limit restricts the number of rows in a physical DELETE when supported by
+// the dialect and n is positive. It is not supported with multiple tables.
 func (q *DeleteQuery) Limit(n int64) *DeleteQuery {
 	if !q.hasFeature(feature.DeleteOrderLimit) {
 		q.setErr(feature.NewNotSupportError(feature.DeleteOrderLimit))
@@ -167,9 +205,8 @@ func (q *DeleteQuery) Limit(n int64) *DeleteQuery {
 
 //------------------------------------------------------------------------------
 
-// Returning adds a RETURNING clause to the query.
-//
-// To suppress the auto-generated RETURNING clause, use `Returning("NULL")`.
+// Returning adds a RETURNING clause when supported by the dialect.
+// To suppress the clause, use Returning("NULL").
 func (q *DeleteQuery) Returning(query string, args ...any) *DeleteQuery {
 	if !q.hasFeature(feature.DeleteReturning) {
 		q.setErr(feature.NewNotSupportError(feature.DeleteReturning))
@@ -190,10 +227,15 @@ func (q *DeleteQuery) Comment(comment string) *DeleteQuery {
 
 //------------------------------------------------------------------------------
 
+// Operation returns the query's operation name, DELETE.
 func (q *DeleteQuery) Operation() string {
 	return "DELETE"
 }
 
+// AppendQuery appends the generated SQL to b without executing the query.
+// A physical DELETE requires a WHERE condition, WherePK, or WhereDeleted.
+// For a soft delete, generation updates the deletion timestamp of any
+// supplied model values.
 func (q *DeleteQuery) AppendQuery(gen schema.QueryGen, b []byte) (_ []byte, err error) {
 	if q.err != nil {
 		return nil, q.err
@@ -301,11 +343,16 @@ func (q *DeleteQuery) softDeleteSet(gen schema.QueryGen, tm time.Time) string {
 
 //------------------------------------------------------------------------------
 
+// Scan executes the query and scans its returned rows into dest, or into
+// the model when no destination is supplied.
 func (q *DeleteQuery) Scan(ctx context.Context, dest ...any) error {
 	_, err := q.scanOrExec(ctx, dest, true)
 	return err
 }
 
+// Exec executes the query and returns its SQL result. If dest is provided,
+// returned rows are scanned into dest. Otherwise, if the query returns
+// rows, they are scanned into the query's model.
 func (q *DeleteQuery) Exec(ctx context.Context, dest ...any) (sql.Result, error) {
 	return q.scanOrExec(ctx, dest, len(dest) > 0)
 }
@@ -391,8 +438,10 @@ func (q *DeleteQuery) afterDeleteHook(ctx context.Context) error {
 	return nil
 }
 
-// String returns the generated SQL query string. The DeleteQuery instance must not be
-// modified during query generation to ensure multiple calls to String() return identical results.
+// String returns the generated SQL without executing the query and panics if
+// query generation fails. For a soft delete, it also updates the deletion
+// timestamp of any supplied model values, so repeated calls can produce
+// different timestamps.
 func (q *DeleteQuery) String() string {
 	buf, err := q.AppendQuery(q.db.QueryGen(), nil)
 	if err != nil {
@@ -403,10 +452,13 @@ func (q *DeleteQuery) String() string {
 
 //------------------------------------------------------------------------------
 
+// QueryBuilder wraps the query in the common QueryBuilder interface.
 func (q *DeleteQuery) QueryBuilder() QueryBuilder {
 	return &deleteQueryBuilder{q}
 }
 
+// ApplyQueryBuilder applies fn to the common QueryBuilder interface and
+// returns the resulting DeleteQuery.
 func (q *DeleteQuery) ApplyQueryBuilder(fn func(QueryBuilder) QueryBuilder) *DeleteQuery {
 	return fn(q.QueryBuilder()).Unwrap().(*DeleteQuery)
 }
